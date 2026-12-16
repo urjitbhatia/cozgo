@@ -44,6 +44,12 @@ type Profile struct {
 type Point struct {
 	Name string `json:"name"`
 	Kind Kind   `json:"kind"`
+	// BaselineNS is the measured time per unit of progress with no virtual
+	// speedup: nanoseconds between visits for a throughput point, or mean
+	// nanoseconds per transaction for a latency point. Zero if unknown. It
+	// turns relative speedups into times that compare across runs:
+	// time at speedup s = BaselineNS * (1 - ProgramSpeedup(s)).
+	BaselineNS float64 `json:"baselineNs"`
 }
 
 // Line is a source line Coz ran experiments on.
@@ -274,7 +280,7 @@ func Parse(name string, r io.Reader) (*Profile, error) {
 	endRun()
 
 	for name, kind := range kinds {
-		p.Points = append(p.Points, Point{Name: name, Kind: kind})
+		p.Points = append(p.Points, Point{Name: name, Kind: kind, BaselineNS: baseline(data, name)})
 	}
 	sort.Slice(p.Points, func(i, j int) bool { return p.Points[i].Name < p.Points[j].Name })
 
@@ -304,6 +310,34 @@ func Parse(name string, r io.Reader) (*Profile, error) {
 		p.Warnings = append(p.Warnings, "The profile has no experiments. Check that the program reaches a progress point, was built with debug info, and ran for at least a few seconds.")
 	}
 	return p, nil
+}
+
+// baseline pools the zero-speedup experiments of every line for one progress
+// point, weighting each line's value by how long its experiments ran.
+func baseline(data map[string]map[string]map[int]*bin, point string) float64 {
+	// Sum in a fixed order so results are reproducible to the last bit.
+	locs := make([]string, 0, len(data))
+	for loc := range data {
+		locs = append(locs, loc)
+	}
+	sort.Strings(locs)
+	var sum, weight float64
+	for _, loc := range locs {
+		b := data[loc][point][0]
+		if b == nil || !b.enough() {
+			continue
+		}
+		v := b.value()
+		if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+			continue
+		}
+		sum += v * float64(b.duration)
+		weight += float64(b.duration)
+	}
+	if weight == 0 {
+		return 0
+	}
+	return sum / weight
 }
 
 // curve computes the speedup curve for one line and progress point. It needs a

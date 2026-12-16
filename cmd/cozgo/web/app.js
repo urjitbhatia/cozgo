@@ -1,6 +1,6 @@
 // cozgo causal-profile viewer. No dependencies; served by `cozgo view`.
 
-import { initHints, readCurve, readChange, startTour } from './learn.js';
+import { initHints, readCurve, readChange, startTour, share } from './learn.js';
 
 const $ = (id) => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
@@ -22,6 +22,7 @@ const state = {
   query: '',
   selected: null,
   showTable: false,
+  view: null, // 'time' or 'percent'; null picks time when comparing, percent otherwise
   learn: localStorage.getItem('cozgo-learn') === '1',
   rows: [],
 };
@@ -56,6 +57,44 @@ function el(tag, attrs = {}, parent) {
 }
 const color = (slot) => `var(--s${(slot % 8) + 1})`;
 const compare = () => state.data && state.data.profiles.length > 1;
+
+function fmtTime(ns) {
+  if (ns == null || !isFinite(ns)) return '—';
+  const a = Math.abs(ns);
+  const [v, u] = a >= 1e9 ? [ns / 1e9, 's'] : a >= 1e6 ? [ns / 1e6, 'ms'] : a >= 1e3 ? [ns / 1e3, 'µs'] : [ns, 'ns'];
+  return `${+v.toPrecision(Math.abs(v) >= 100 ? 3 : 2)} ${u}`;
+}
+
+// Baseline time per unit of progress for a point in profile i (0 if unknown).
+function baselineOf(i, point) {
+  return state.data.profiles[i]?.points.find((p) => p.name === point)?.baselineNs || 0;
+}
+
+// The time view needs one progress point with a known baseline in every run.
+function timeAvailable() {
+  return state.point !== '*' && state.data.profiles.every((_, i) => baselineOf(i, state.point) > 0);
+}
+function timeView() {
+  if (!timeAvailable()) return false;
+  return state.view ? state.view === 'time' : compare();
+}
+
+// What a measurement plots as: Coz's relative speedup, or estimated time per
+// unit of progress (baseline × (1 − speedup)), which compares across runs.
+function plotValue(run, point, m) {
+  return timeView() ? baselineOf(run, point) * (1 - m.programSpeedup) : m.programSpeedup;
+}
+
+// Estimated time a line costs per unit of progress in run i: its share of
+// the time, fitted from its whole curve.
+function lineCost(metricOf, run) {
+  if (!metricOf) return null;
+  return baselineOf(run, state.point) * share(metricOf.series[0]);
+}
+
+function unitPhrase(point) {
+  return pointKind(point) === 'latency' ? `“${point}” latency` : `time per “${point}”`;
+}
 
 // ---------- data shaping ----------
 
@@ -255,7 +294,10 @@ function renderHeader() {
 
 function renderList() {
   document.body.classList.toggle('compare', compare());
-  $('listHead').innerHTML = compare()
+  const timeCols = compare() && timeView();
+  $('listHead').innerHTML = timeCols
+    ? '<span>#</span><span>Line</span><span><span class="term" data-hint="curve" tabindex="0">Curves</span></span><span class="num"><span class="term" data-hint="cost" tabindex="0">Costs</span></span><span class="num"><span class="term" data-hint="costChange" tabindex="0">Change</span></span>'
+    : compare()
     ? '<span>#</span><span>Line</span><span><span class="term" data-hint="curve" tabindex="0">Curves</span></span><span class="num"><span class="term" data-hint="impact" tabindex="0">Impact</span></span><span class="num"><span class="term" data-hint="change" tabindex="0">Change</span></span>'
     : '<span>#</span><span>Line</span><span><span class="term" data-hint="curve" tabindex="0">Curve</span></span><span class="num"><span class="term" data-hint="impact" tabindex="0">Impact</span></span><span class="num"><span class="term" data-hint="max" tabindex="0">Max</span></span>';
 
@@ -266,8 +308,8 @@ function renderList() {
     return;
   }
   // One y-scale for every sparkline, so curve heights compare across rows.
-  const ys = state.rows.flatMap((r) => [r.a, r.b].filter(Boolean).flatMap((m) => m.series.flatMap((s) => s.measurements.map((x) => x.programSpeedup))));
-  const yDom = [Math.min(0, ...ys), Math.max(0.01, ...ys)];
+  const ys = state.rows.flatMap((r) => sparkCurves(r).flatMap(([s, , run]) => s.measurements.map((m) => plotValue(run, s.point, m))));
+  const yDom = timeView() ? [0, Math.max(1, ...ys)] : [Math.min(0, ...ys), Math.max(0.01, ...ys)];
 
   state.rows.forEach((r, i) => {
     const row = el('div', { class: 'row', role: 'option', 'data-loc': r.loc, 'aria-selected': r.loc === state.selected ? 'true' : 'false' }, rows);
@@ -279,6 +321,13 @@ function renderList() {
     const loc = el('div', { class: 'loc', title: r.loc }, where);
     el('bdi', { text: `${shortPath(r.name.file, r.name.info)}:${r.name.line}` }, loc);
     row.appendChild(sparkline(r, yDom));
+    if (timeCols) {
+      const c0 = lineCost(r.a, 0), c1 = lineCost(r.b, 1);
+      el('span', { class: 'num', text: r.b ? fmtTime(c1) : '—' }, row);
+      el('span', { class: 'num', text: r.a && r.b ? (c1 - c0 >= 0 ? '+' : '−') + fmtTime(Math.abs(c1 - c0)) : r.b ? 'new' : 'gone' }, row);
+      row.setAttribute('aria-label', `${r.name.title}, costs ${fmtTime(c1)} per unit`);
+      return;
+    }
     el('span', { class: 'num', text: pct(r.main.impact) }, row);
     if (compare()) {
       // Neutral: a line losing impact after an optimization is usually the point.
@@ -290,17 +339,21 @@ function renderList() {
   });
 }
 
+// [series, color slot, run index] for a row's sparkline.
+function sparkCurves(r) {
+  return compare()
+    ? [[r.a, 0], [r.b, 1]].filter(([m]) => m).map(([m, i]) => [m.series[0], i, i])
+    : r.main.series.map((s) => [s, pointSlot(s.point), 0]);
+}
+
 function sparkline(r, [y0, y1]) {
   const w = 132, h = 32, pad = 3;
   const svg = el('svg', { class: 'spark', width: w, height: h, viewBox: `0 0 ${w} ${h}`, 'aria-hidden': 'true' });
   const x = (v) => pad + v * (w - 2 * pad);
   const y = (v) => h - pad - ((v - y0) / (y1 - y0)) * (h - 2 * pad);
   el('line', { x1: pad, x2: w - pad, y1: y(0), y2: y(0), stroke: 'var(--axis)', 'stroke-width': 1 }, svg);
-  const curves = compare()
-    ? [[r.a, 0], [r.b, 1]].filter(([m]) => m).map(([m, i]) => [m.series[0], i])
-    : r.main.series.map((s) => [s, state.point === '*' ? pointSlot(s.point) : pointSlot(s.point)]);
-  for (const [s, slot] of curves) {
-    const d = s.measurements.map((m, j) => `${j ? 'L' : 'M'}${x(m.speedup).toFixed(1)},${y(m.programSpeedup).toFixed(1)}`).join('');
+  for (const [s, slot, run] of sparkCurves(r)) {
+    const d = s.measurements.map((m, j) => `${j ? 'L' : 'M'}${x(m.speedup).toFixed(1)},${y(plotValue(run, s.point, m)).toFixed(1)}`).join('');
     el('path', { d, fill: 'none', stroke: color(slot), 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
   }
   return svg;
@@ -312,9 +365,9 @@ function curvesFor(row) {
   if (compare()) {
     return [[row.a, 0, 'Before'], [row.b, 1, 'After']]
       .filter(([m]) => m)
-      .map(([m, slot, label]) => ({ label, slot, series: m.series[0] }));
+      .map(([m, slot, label]) => ({ label, slot, run: slot, series: m.series[0] }));
   }
-  return row.main.series.map((s) => ({ label: s.point, slot: pointSlot(s.point), series: s }));
+  return row.main.series.map((s) => ({ label: s.point, slot: pointSlot(s.point), run: 0, series: s }));
 }
 
 function renderDetail() {
@@ -334,7 +387,7 @@ function renderDetail() {
   const tiles = el('div', { class: 'tiles' }, d);
   const tile = (label, value, delta) => {
     const t = el('div', { class: 'tile' }, tiles);
-    const key = { Impact: 'impact', 'Max speedup': 'max', Experiments: 'experiments', Samples: 'samples' }[label];
+    const key = { Impact: 'impact', 'Max speedup': 'max', Experiments: 'experiments', Samples: 'samples' }[label] || 'baseline';
     el('span', { class: 'label term', text: label, 'data-hint': key, tabindex: 0 }, el('div', {}, t));
     el('div', { class: 'value', text: value }, t);
     if (delta) el('div', { class: 'delta ' + (delta.cls || ''), text: delta.text }, t);
@@ -348,6 +401,11 @@ function renderDetail() {
     tile('Impact', pct(m.impact));
     tile('Max speedup', pct(m.max));
   }
+  if (timeAvailable()) {
+    const unit = pointKind(state.point) === 'latency' ? 'Latency' : `Time per ${state.point}`;
+    const now = baselineOf(compare() ? 1 : 0, state.point);
+    tile(unit, fmtTime(now), compare() ? { text: `${fmtTime(baselineOf(0, state.point))} before` } : null);
+  }
   tile('Experiments', num(compare() ? (row.a?.experiments || 0) + (row.b?.experiments || 0) : m.experiments));
   tile('Samples', num(row.samples));
   const verdictSlot = el('div', {}, d);
@@ -355,8 +413,22 @@ function renderDetail() {
   // Chart card
   const card = el('div', { class: 'card' }, d);
   const pt = state.point === '*' ? 'each progress point' : `“${state.point}”`;
-  el('h2', { text: 'Causal speedup' }, card);
-  el('p', { class: 'sub', text: `How much ${pt} would speed up if this line were made faster.` }, card);
+  const head = el('div', { class: 'card-head' }, card);
+  const titles = el('div', {}, head);
+  el('h2', { text: timeView() ? 'Estimated time if this line were faster' : 'Causal speedup' }, titles);
+  el('p', {
+    class: 'sub',
+    text: timeView()
+      ? `Estimated ${unitPhrase(state.point)} as this line is made faster. Lower is faster, and runs share one scale.`
+      : `How much ${pt} would speed up if this line were made faster, relative to this run’s own speed.`,
+  }, titles);
+  if (timeAvailable()) {
+    const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Chart units' }, head);
+    for (const [v, label, hint] of [['time', 'Time', 'timeView'], ['percent', 'Speedup %', 'percentView']]) {
+      const b = el('button', { type: 'button', 'data-hint': hint, 'aria-pressed': (v === 'time') === timeView() ? 'true' : 'false', text: label }, seg);
+      b.addEventListener('click', () => { state.view = v; renderList(); renderDetail(); });
+    }
+  }
   const curves = curvesFor(row);
   if (curves.length > 1) {
     const lg = el('div', { class: 'legend' }, card);
@@ -405,7 +477,16 @@ function explainCard(parent, row) {
   };
   const name = row.name.info.func ? `${row.name.title} (line ${row.name.line})` : row.name.title;
   if (compare()) {
-    add(readChange({ name, before: row.a, after: row.b }));
+    const pt = state.point;
+    add(readChange({
+      name,
+      before: row.a,
+      after: row.b,
+      unit: pointKind(pt) === 'latency' ? `each “${pt}” transaction` : `each “${pt}”`,
+      baselines: [baselineOf(0, pt), baselineOf(1, pt)],
+      fmtTime,
+      timeShown: timeView(),
+    }));
   }
   const m = compare() ? row.b || row.a : row.main;
   const series = m.series.reduce((a, b) => (b.impact > a.impact ? b : a));
@@ -483,6 +564,7 @@ function tourSteps() {
       text: [
         'Change is the newer run’s impact minus the older one’s. After an optimization, the line you sped up usually drops: it has less left to give.',
         'Lines that rise now account for a bigger share of what is left, so they are candidates for the next round.',
+        'Percentages are relative to each run’s own speed, which is why a line can drop even though the program got faster. The chart’s Time view puts both runs on one scale.',
       ],
     });
   }
@@ -548,7 +630,7 @@ function dataTable(parent, curves) {
   const t = el('table', { class: 'data' }, parent);
   const head = el('tr', {}, el('thead', {}, t));
   el('th', { text: 'Line speedup' }, head);
-  for (const c of curves) el('th', { text: `${c.label}: program speedup (experiments)` }, head);
+  for (const c of curves) el('th', { text: `${c.label}: ${timeView() ? unitPhrase(c.series.point) : 'program speedup'} (experiments)` }, head);
   const xs = [...new Set(curves.flatMap((c) => c.series.measurements.map((m) => m.speedup)))].sort((a, b) => a - b);
   const body = el('tbody', {}, t);
   for (const x of xs) {
@@ -556,7 +638,8 @@ function dataTable(parent, curves) {
     el('td', { text: pct(x, false) }, tr);
     for (const c of curves) {
       const m = c.series.measurements.find((m) => m.speedup === x);
-      el('td', { text: m ? `${pct(m.programSpeedup)} (${m.experiments})` : '—' }, tr);
+      const v = m && (timeView() ? fmtTime(plotValue(c.run, c.series.point, m)) : pct(m.programSpeedup));
+      el('td', { text: m ? `${v} (${m.experiments})` : '—' }, tr);
     }
   }
 }
@@ -582,40 +665,43 @@ function drawChart(box, curves) {
   const W = Math.max(320, box.clientWidth || 640);
   const H = 300;
   const M = { l: 52, r: 16, t: 10, b: 44 };
-  const ys = curves.flatMap((c) => c.series.measurements.map((m) => m.programSpeedup));
-  let lo = Math.min(0, ...ys), hi = Math.max(0.02, ...ys);
+  const time = timeView();
+  const val = (c, m) => plotValue(c.run, c.series.point, m);
+  const ys = curves.flatMap((c) => c.series.measurements.map((m) => val(c, m)));
+  let lo = Math.min(0, ...ys), hi = Math.max(time ? 1 : 0.02, ...ys);
   const padY = (hi - lo) * 0.08;
   const yt = niceTicks(lo - (lo < 0 ? padY : 0), hi + padY);
+  const yLabel = time ? fmtTime : tickLabel;
   lo = yt.lo; hi = yt.hi;
   const x = (v) => M.l + v * (W - M.l - M.r);
   const y = (v) => M.t + (1 - (v - lo) / (hi - lo)) * (H - M.t - M.b);
 
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img',
-    'aria-label': 'Program speedup versus line speedup. Use “Show data table” for the values.' }, box);
+    'aria-label': `${time ? 'Estimated time' : 'Program speedup'} versus line speedup. Use “Show data table” for the values.` }, box);
   for (const t of yt.ticks) {
     el('line', { class: t === 0 ? 'zero' : 'grid', x1: M.l, x2: W - M.r, y1: y(t), y2: y(t) }, svg);
-    el('text', { x: M.l - 8, y: y(t) + 4, 'text-anchor': 'end', text: tickLabel(t) }, svg);
+    el('text', { x: M.l - 8, y: y(t) + 4, 'text-anchor': 'end', text: yLabel(t) }, svg);
   }
   for (const t of [0, 0.25, 0.5, 0.75, 1]) {
     el('text', { x: x(t), y: H - M.b + 18, 'text-anchor': t === 0 ? 'start' : t === 1 ? 'end' : 'middle', text: `${t * 100}%` }, svg);
   }
   el('text', { class: 'axis-title term', 'data-hint': 'lineSpeedup', x: (M.l + W - M.r) / 2, y: H - 6, 'text-anchor': 'middle', text: 'Line speedup' }, svg);
-  el('text', { class: 'axis-title term', 'data-hint': 'programSpeedup', x: -(M.t + H - M.b) / 2, y: 13, transform: 'rotate(-90)', 'text-anchor': 'middle', text: 'Program speedup' }, svg);
+  el('text', { class: 'axis-title term', 'data-hint': time ? 'timeView' : 'programSpeedup', x: -(M.t + H - M.b) / 2, y: 13, transform: 'rotate(-90)', 'text-anchor': 'middle', text: time ? (pointKind(curves[0].series.point) === 'latency' ? 'Latency' : 'Time per unit') : 'Program speedup' }, svg);
 
 
   for (const c of curves) {
     const ms = c.series.measurements;
-    const d = ms.map((m, j) => `${j ? 'L' : 'M'}${x(m.speedup).toFixed(1)},${y(m.programSpeedup).toFixed(1)}`).join('');
+    const d = ms.map((m, j) => `${j ? 'L' : 'M'}${x(m.speedup).toFixed(1)},${y(val(c, m)).toFixed(1)}`).join('');
     el('path', { class: 'series', d, stroke: color(c.slot) }, svg);
   }
   for (const c of curves) {
     for (const m of c.series.measurements) {
-      el('circle', { class: 'marker', cx: x(m.speedup), cy: y(m.programSpeedup), r: 4, fill: color(c.slot) }, svg);
+      el('circle', { class: 'marker', cx: x(m.speedup), cy: y(val(c, m)), r: 4, fill: color(c.slot) }, svg);
     }
   }
   // Direct label at the end of each curve when there are few and they sit apart.
   if (curves.length > 1 && curves.length <= 4) {
-    const ends = curves.map((c) => { const m = c.series.measurements.at(-1); return { c, y: y(m.programSpeedup) }; }).sort((a, b) => a.y - b.y);
+    const ends = curves.map((c) => { const m = c.series.measurements.at(-1); return { c, y: y(val(c, m)) }; }).sort((a, b) => a.y - b.y);
     const apart = ends.every((e, i) => i === 0 || e.y - ends[i - 1].y > 14);
     if (apart) for (const e of ends) {
       el('text', { x: W - M.r - 6, y: e.y - 8, 'text-anchor': 'end', text: e.c.label }, svg);
@@ -639,7 +725,11 @@ function drawChart(box, curves) {
     for (const c of curves) {
       const m = c.series.measurements.find((m) => m.speedup === near);
       html += `<div class="r"><span><span class="key" data-slot="${c.slot}"></span>${esc(c.label)}</span>` +
-        `<span class="v">${m ? pct(m.programSpeedup) : '—'}</span></div>`;
+        `<span class="v">${m ? (time ? fmtTime(val(c, m)) : pct(m.programSpeedup)) : '—'}</span></div>`;
+      if (m && time) {
+        const saved = baselineOf(c.run, c.series.point) - val(c, m);
+        html += `<div class="r"><span></span><span>${saved >= 0 ? 'saves' : 'costs'} ${fmtTime(Math.abs(saved))} (${pct(m.programSpeedup)})</span></div>`;
+      }
       if (m) html += `<div class="r"><span></span><span>${m.experiments} experiment${m.experiments === 1 ? '' : 's'}</span></div>`;
     }
     tip.innerHTML = html;

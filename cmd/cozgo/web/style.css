@@ -241,3 +241,9 @@ svg .term { text-decoration: underline dotted; }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .tour-spot { box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.65), 0 0 0 2px var(--accent); }
 }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex: none; }
+.seg button { border: 0; background: var(--surface); color: var(--text-2); padding: 5px 12px; font-size: 13px; cursor: pointer; min-height: 32px; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: var(--select); color: var(--text); font-weight: 550; }
+.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

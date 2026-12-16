@@ -70,6 +70,26 @@ export const HINTS = {
     title: 'Dependency',
     body: 'This line is in a module from the module cache, not in your code. Speeding it up means changing how you call it, or the dependency itself.',
   },
+  cost: {
+    title: 'Costs',
+    body: 'Estimated time this line accounts for in each unit of progress, in the newer run: its share of the time (fitted from its whole curve) times the time per unit. Roughly what you would save by making the line free.',
+  },
+  costChange: {
+    title: 'Change in cost',
+    body: 'How the line’s estimated time per unit of progress changed between runs. Unlike a change in percentages, this is on one scale: a line you made faster shows a drop in time.',
+  },
+  timeView: {
+    title: 'Time view',
+    body: 'Estimated time per unit of progress: the time Coz measured between progress points with nothing sped up, times (1 − program speedup). Unlike percentages it compares across runs, and lower is faster. Only meaningful if both runs did the same kind of work.',
+  },
+  percentView: {
+    title: 'Speedup % view',
+    body: 'Coz’s own view: program speedup relative to this run’s own speed. Good for ranking lines within one run, but two runs’ percentages have different baselines.',
+  },
+  baseline: {
+    title: 'Time per unit of progress',
+    body: 'Measured from Coz’s experiments where nothing was sped up: the time between visits of a throughput point, or the mean time between Begin and End. Coz’s own overhead is included, so read it as relative between runs.',
+  },
   go: {
     title: 'Go runtime & standard library',
     body: 'Runtime lines usually stand for costs you cause indirectly: allocation (GC), channel and mutex waits, scheduling. Reduce what triggers them rather than the line itself.',
@@ -189,8 +209,24 @@ export function readCurve({ series, name, kind, rank, total, samples, experiment
   return { verdict, text };
 }
 
-// readChange explains a before/after difference in impact.
-export function readChange({ name, before, after }) {
+// share estimates the fraction of each unit of progress a line accounts for:
+// the least-squares slope of program speedup against line speedup, through
+// the origin. For a line on the critical path the curve is close to
+// share × speedup, and fitting all points is far steadier than taking the
+// noisiest one (the max).
+export function share(series) {
+  let sxy = 0, sxx = 0;
+  for (const m of series.measurements) {
+    sxy += m.speedup * m.programSpeedup;
+    sxx += m.speedup * m.speedup;
+  }
+  return sxx ? Math.max(0, sxy / sxx) : 0;
+}
+
+// readChange explains a before/after difference in impact. Percentages are
+// relative to each run's own speed, so when the time per unit of progress is
+// known it is spelled out in time, which is what people expect to compare.
+export function readChange({ name, before, after, unit, baselines = [], fmtTime, timeShown }) {
   if (!before) {
     return { verdict: 'New in the newer run', text: [`${name} had too few experiments in the older run to draw a curve. Lower “Min points” to compare rough curves.`] };
   }
@@ -198,25 +234,40 @@ export function readChange({ name, before, after }) {
     return { verdict: 'Missing from the newer run', text: [`${name} had too few experiments in the newer run to draw a curve. If you optimized it away, that is the expected result.`] };
   }
   const d = after.impact - before.impact;
+  const [b0, b1] = baselines;
+  const haveTime = fmtTime && b0 > 0 && b1 > 0;
+  const share0 = share(before.series[0]);
+  const share1 = share(after.series[0]);
+  const cost0 = haveTime ? b0 * share0 : 0;
+  const cost1 = haveTime ? b1 * share1 : 0;
+  const numbers = haveTime && share0 > 0 && share1 > 0
+    ? `Before, ${unit} took about ${fmtTime(b0)}, and this line accounted for about ${fmtTime(cost0)} of it (${pctAbs(share0)}). After, ${unit} takes about ${fmtTime(b1)}, and this line about ${fmtTime(cost1)} (${pctAbs(share1)}).`
+    : null;
+  const pointer = haveTime && !timeShown ? ' Switch the chart to Time to see both runs on one scale.' : '';
+
   if (Math.abs(d) < 0.01) {
-    return { verdict: 'About the same', text: [`Impact moved from ${pctAbs(before.impact)} to ${pctAbs(after.impact)}, within noise. This line matters as much as before.`] };
+    return { verdict: 'About the same', text: [`Impact moved from ${pctAbs(before.impact)} to ${pctAbs(after.impact)}, within noise. This line matters as much as before.`, numbers].filter(Boolean) };
   }
   if (d < 0) {
-    return {
-      verdict: 'Less to gain than before',
-      text: [
-        `Impact fell from ${pctAbs(before.impact)} to ${pctAbs(after.impact)}.`,
-        'Usually this means the line, or the code around it, got faster: it is now a smaller share of each unit of progress, so speeding it up further pays off less (Amdahl’s law). If you just optimized it, this is what success looks like.',
-      ],
-    };
+    const text = [`Impact fell from ${pctAbs(before.impact)} to ${pctAbs(after.impact)}.`];
+    if (numbers) {
+      text.push(numbers);
+      text.push(`So removing this line entirely would now save about ${fmtTime(cost1)} instead of ${fmtTime(cost0)}. ${b1 < b0 ? 'The program got faster; ' : ''}there is simply less left to gain here. Coz’s percentages are measured against each run’s own speed, so the curve drops even though nothing got worse.${pointer}`);
+    } else {
+      text.push('Usually this means the line, or the code around it, got faster: it is now a smaller share of each unit of progress, so speeding it up further pays off less (Amdahl’s law). If you just optimized it, this is what success looks like.');
+    }
+    return { verdict: 'Less to gain than before', text };
   }
-  return {
-    verdict: 'More to gain than before',
-    text: [
-      `Impact rose from ${pctAbs(before.impact)} to ${pctAbs(after.impact)}.`,
-      'The line now accounts for a bigger share of the remaining time, often because other code got faster. That can make it the next thing to optimize.',
-    ],
-  };
+  const text = [`Impact rose from ${pctAbs(before.impact)} to ${pctAbs(after.impact)}.`];
+  if (numbers) {
+    text.push(numbers);
+    text.push(Math.abs(cost1 - cost0) <= 0.15 * cost0
+      ? `The line itself costs about the same time as before, but ${unit} got shorter, so it is now a bigger share of what is left. That makes it a candidate for the next optimization.${pointer}`
+      : `It now accounts for a bigger share of the remaining time. That makes it a candidate for the next optimization.${pointer}`);
+  } else {
+    text.push('The line now accounts for a bigger share of the remaining time, often because other code got faster. That can make it the next thing to optimize.');
+  }
+  return { verdict: 'More to gain than before', text };
 }
 
 // ---------- guided tour ----------

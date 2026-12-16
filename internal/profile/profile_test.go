@@ -12,7 +12,7 @@ import (
 func parseSynthetic(t *testing.T, lines []synthLine, legacy bool) *Profile {
 	t.Helper()
 	var buf bytes.Buffer
-	writeSynthetic(&buf, lines, 2, 2400, legacy, 7)
+	writeSynthetic(&buf, lines, beforePeriod, 2, 2400, legacy, 7)
 	p, err := Parse("synthetic", &buf)
 	if err != nil {
 		t.Fatal(err)
@@ -38,6 +38,11 @@ func TestRecoversSimulatedEffects(t *testing.T) {
 	}
 	if got := []string{p.Points[0].Name, p.Points[1].Name}; got[0] != "request" || got[1] != "requests" {
 		t.Errorf("points = %v", got)
+	}
+	for _, pt := range p.Points {
+		if math.Abs(pt.BaselineNS-beforePeriod)/beforePeriod > 0.02 {
+			t.Errorf("%s BaselineNS = %.0f, want ~%.0f", pt.Name, pt.BaselineNS, beforePeriod)
+		}
 	}
 	if p.Lines[0].Location != before[0].loc {
 		t.Errorf("top line = %s, want %s", p.Lines[0].Location, before[0].loc)

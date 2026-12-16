@@ -75,6 +75,12 @@ Compare two runs, for example before and after an optimization:
 cozgo view before.coz after.coz
 ```
 
+Coz's percentages are relative to each run's own speed. After you optimize a line, its curve
+usually drops, because there is less left to gain from it, even though the program got
+faster. So comparisons default to a **Time** view: the estimated time per unit of progress
+(from Coz's zero-speedup experiments) as each line is made faster, with both runs on one
+scale, and what each line costs per unit. **Speedup %** switches back to Coz's view.
+
 If the profile was recorded on another machine or in a container, tell the viewer where
 the sources are:
 

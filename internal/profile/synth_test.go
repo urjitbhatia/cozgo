@@ -34,15 +34,22 @@ var before = []synthLine{
 	{"/usr/include/coz.h:150", 50, 0}, // instrumentation overhead; must be ignored
 }
 
-// after is the same program once checksum has been made ~2x faster, so parse
-// now accounts for a bigger share of each request.
+// beforePeriod is the simulated time per request of the "before" program.
+const beforePeriod = 30e3 // ns
+
+// afterPeriod is the time per request once checksum (lines 27-29, 89% of the
+// time) has been made 3x faster: 1 - 0.89*(2/3) of the original.
+const afterPeriod = beforePeriod * (1 - 0.89*2/3)
+
+// after is that faster program. Each line's effect is its share of the new,
+// shorter request: checksum's shrank and parse's grew.
 var after = []synthLine{
-	{"/home/dev/cozgo/example/main.go:28", 2300, 0.29},
-	{"/home/dev/cozgo/example/main.go:29", 2000, 0.25},
-	{"/home/dev/cozgo/example/main.go:27", 500, 0.08},
-	{"/home/dev/cozgo/example/main.go:20", 900, 0.12},
-	{"/home/dev/cozgo/example/main.go:42", 120, 0.015},
-	{"/usr/local/go/src/time/time.go:1180", 80, 0.008},
+	{"/home/dev/cozgo/example/main.go:28", 2300, 0.45 / 3 / (afterPeriod / beforePeriod)},
+	{"/home/dev/cozgo/example/main.go:29", 2000, 0.38 / 3 / (afterPeriod / beforePeriod)},
+	{"/home/dev/cozgo/example/main.go:27", 500, 0.06 / 3 / (afterPeriod / beforePeriod)},
+	{"/home/dev/cozgo/example/main.go:20", 900, 0.07 / (afterPeriod / beforePeriod)},
+	{"/home/dev/cozgo/example/main.go:42", 120, 0.01 / (afterPeriod / beforePeriod)},
+	{"/usr/local/go/src/time/time.go:1180", 80, 0.005 / (afterPeriod / beforePeriod)},
 	{"/usr/local/go/src/runtime/malloc.go:1010", 40, 0},
 	{"/home/dev/go/pkg/mod/github.com/urjitbhatia/cozgo@v0.1.0/coz.go:112", 30, 0},
 	{"/usr/include/coz.h:150", 50, 0},
@@ -53,7 +60,7 @@ type num string
 
 // writeSynthetic writes a simulated Coz profile. With legacy, it uses the
 // tab-separated format of Coz 0.2; otherwise JSON lines.
-func writeSynthetic(w io.Writer, lines []synthLine, runs, experiments int, legacy bool, seed int64) {
+func writeSynthetic(w io.Writer, lines []synthLine, period float64, runs, experiments int, legacy bool, seed int64) {
 	rnd := rand.New(rand.NewSource(seed))
 	total := 0
 	for _, l := range lines {
@@ -95,7 +102,6 @@ func writeSynthetic(w io.Writer, lines []synthLine, runs, experiments int, legac
 		fmt.Fprintln(w, "}")
 	}
 
-	const period = 30e3 // ns per request at baseline
 	for run := 0; run < runs; run++ {
 		emit("startup", "time", 1_700_000_000_000_000_000+int64(run)*1e11)
 		var elapsed int64
@@ -136,12 +142,15 @@ func TestWriteSyntheticTestdata(t *testing.T) {
 	if !*update {
 		t.Skip("run with -update to rewrite testdata")
 	}
-	for name, lines := range map[string][]synthLine{"synthetic-before.coz": before, "synthetic-after.coz": after} {
+	for name, run := range map[string]struct {
+		lines  []synthLine
+		period float64
+	}{"synthetic-before.coz": {before, beforePeriod}, "synthetic-after.coz": {after, afterPeriod}} {
 		f, err := os.Create(filepath.Join("testdata", name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		writeSynthetic(f, lines, 2, 1200, false, 1)
+		writeSynthetic(f, run.lines, run.period, 2, 1200, false, 1)
 		if err := f.Close(); err != nil {
 			t.Fatal(err)
 		}
