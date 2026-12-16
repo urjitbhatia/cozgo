@@ -1,36 +1,88 @@
-# coz-go
+# cozgo
 
-Coz profiler Golang wrapper.
+Go bindings and a profile viewer for the [Coz](https://github.com/plasma-umass/coz) causal profiler.
 
-This is a golang wrapper around the `Coz` profiler here: https://github.com/plasma-umass/coz
+A sampling profiler tells you where time goes. A causal profiler tells you which lines
+would actually make your program faster if you optimized them. Coz finds this out by
+"virtually" speeding up one line at a time and watching how your program's progress
+points respond.
 
-### Code Usage {#code-usage}
+- Paper: [Coz: Finding Code that Counts with Causal Profiling (SOSP 2015)](https://arxiv.org/pdf/1608.03676v1.pdf)
+- Blog: https://morsmachine.dk/causalprof
 
-| Coz Call      | Equivalent CozGo Call | Description |
-| ----------- | -----------   | ----------- | 
-| COZ_BEGIN("name")   | cozgo.Begin("name")   | Begin a latency profiling block identified by the name |
-| COZ_END("name")     | cozgo.End("name")     | End a latency profiling block identified by the name|
-| COZ_PROGRESS()     | cozgo.Progress()     | Specify a progress point within a block of work|
-| COZ_PROGRESS()     | cozgo.NamedProgress("name")     | Specify a named progress point within a block of work|
+## Marking progress
 
-## For background on causal profiling, see
+```go
+import "github.com/urjitbhatia/cozgo"
+```
 
-Paper: http://www.sigops.org/s/conferences/sosp/2015/current/2015-Monterey/printable/090-curtsinger.pdf
+| Coz (C)               | cozgo                       | Meaning |
+| --------------------- | --------------------------- | ------- |
+| `COZ_PROGRESS_NAMED(n)` | `cozgo.NamedProgress("n")` | One unit of work done (throughput) |
+| `COZ_PROGRESS`        | `cozgo.Progress()`          | Same, named after the calling file and line |
+| `COZ_BEGIN(n)`        | `cozgo.Begin("n")`          | A transaction started (latency) |
+| `COZ_END(n)`          | `cozgo.End("n")`            | A transaction finished |
 
-Blog: https://morsmachine.dk/causalprof
+When the program is not running under Coz, these calls return after one atomic load.
+cozgo uses cgo, but building it does not need Coz's headers.
 
-## Running/Usage
+See [example/main.go](example/main.go).
 
-- Install Coz: https://github.com/plasma-umass/coz
-    - For OS X users, the easiest way is to run a docker image with linux and install Coz
-    - 'apt update; apt install coz-profiler'
-- Import `cozgo`: `import "github.com/urjitbhatia/cozgo"`
-- Call the `Coz` wrappers in your application
-    - See the [Code Usage Section above](#code-usage)
-- Build your `go` binary with the flags: `-ldflags=-compressdwarf=false -gcflags=all="-N -l"` so that Coz can identify
-  the debug symbols properly
-- Run your application with Coz: `coz run --- yourGoBinary`
-- Let the application run for a while (you might want to run some load test etc, so that the profiler can pick up usage
-  data)
-- By default, Coz will create a file called `profile.coz`
-- Use the Coz viewer to analyze the profile
+## Profiling
+
+1. Install Coz (`apt install coz-profiler` on Debian/Ubuntu). It runs on Linux. On macOS,
+   use a Linux container or VM.
+2. Build with full debug info, so Coz can map samples to lines:
+
+   ```bash
+   CGO_CFLAGS="-g -O2 -gdwarf-4" go build -ldflags=-compressdwarf=false -gcflags=all="-N -l" -o app .
+   ```
+
+   `-gdwarf-4` matters for Coz 0.2.x, which cannot read the DWARF 5 that modern gcc emits by
+   default and aborts with `unknown compilation unit version 5`.
+3. Run it under Coz with a realistic load for a while (minutes, not seconds):
+
+   ```bash
+   coz run --- ./app
+   ```
+
+   Coz appends results to `profile.coz`.
+
+## Viewing profiles
+
+```bash
+go install github.com/urjitbhatia/cozgo/cmd/cozgo@latest
+cozgo view profile.coz
+```
+
+This opens a local page (nothing leaves your machine) with:
+
+- **A ranked list** of lines by impact, with each line's speedup curve, on a shared scale.
+- **Go-aware locations**: the enclosing function, and filters for your code, dependencies
+  (by module), the Go runtime and standard library, and C.
+- **The curve for the selected line**, per progress point, with the measurements behind it
+  and the source code around the line.
+- **Live reload**: leave it open while `coz run` is still writing.
+
+Compare two runs, for example before and after an optimization:
+
+```bash
+cozgo view before.coz after.coz
+```
+
+If the profile was recorded on another machine or in a container, tell the viewer where
+the sources are:
+
+```bash
+cozgo view -map /app=$HOME/src/myservice profile.coz
+cozgo view -src ~/src/myservice profile.coz
+```
+
+To try the viewer without running Coz, open the synthetic profiles used by the tests:
+
+```bash
+cozgo view internal/profile/testdata/synthetic-before.coz internal/profile/testdata/synthetic-after.coz
+```
+
+The viewer reads both the JSON-lines format of current Coz and the tab-separated format of
+Coz 0.2.x. Its numbers follow Coz's own viewer (`coz plot`).

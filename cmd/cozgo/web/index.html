@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cozgo · causal profile</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">cozgo</div>
+  <div class="files" id="files"></div>
+  <div class="live" id="live" hidden><span class="dot"></span>Live</div>
+  <button class="ghost" id="theme" type="button">Dark mode</button>
+</header>
+
+<div class="warnings" id="warnings" hidden></div>
+
+<form class="controls" id="controls" autocomplete="off">
+  <label>Progress point
+    <select id="point"></select>
+  </label>
+  <fieldset class="scopes" id="scopes">
+    <legend>Show</legend>
+  </fieldset>
+  <label>Sort
+    <select id="sort"></select>
+  </label>
+  <label title="Hide curves measured at fewer distinct line speedups than this">Min points
+    <input id="minPoints" type="number" min="2" max="21" value="3">
+  </label>
+  <label class="grow">Filter
+    <input id="query" type="search" placeholder="file, function or package">
+  </label>
+</form>
+
+<main class="layout">
+  <section class="list" aria-label="Lines ranked by potential speedup">
+    <div class="list-head" id="listHead"></div>
+    <div class="rows" id="rows" role="listbox" tabindex="0"></div>
+  </section>
+  <section class="detail" id="detail" aria-live="polite"></section>
+</main>
+
+<div class="tooltip" id="tooltip" role="status" hidden></div>
+</body>
+</html>
