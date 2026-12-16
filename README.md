@@ -63,6 +63,11 @@ This opens a local page (nothing leaves your machine) with:
 - **The curve for the selected line**, per progress point, with the measurements behind it
   and the source code around the line.
 - **Live reload**: leave it open while `coz run` is still writing.
+- **Help for newcomers**: terms with a dotted underline explain themselves on hover or
+  keyboard focus; **Tour** walks through the page using your own profile; **Learning mode**
+  adds a plain-language reading next to each curve (for example "not on the critical path",
+  "gains level off", "too little data to judge"), and in a comparison explains why a line's
+  impact moved.
 
 Compare two runs, for example before and after an optimization:
 

@@ -13,22 +13,31 @@
   <div class="brand">cozgo</div>
   <div class="files" id="files"></div>
   <div class="live" id="live" hidden><span class="dot"></span>Live</div>
+  <button class="ghost" id="tourBtn" type="button">Tour</button>
+  <button class="ghost toggle" id="learn" type="button" aria-pressed="false">Learning mode</button>
   <button class="ghost" id="theme" type="button">Dark mode</button>
 </header>
+
+<div class="welcome" id="welcome" hidden>
+  <p><b>New to causal profiling?</b> Coz shows which lines would actually speed up your program if you optimized them, which is often not the hottest ones.</p>
+  <button class="primary" id="welcomeTour" type="button">Take the tour</button>
+  <button class="ghost" id="welcomeLearn" type="button">Turn on learning mode</button>
+  <button class="ghost icon" id="welcomeClose" type="button" aria-label="Dismiss">×</button>
+</div>
 
 <div class="warnings" id="warnings" hidden></div>
 
 <form class="controls" id="controls" autocomplete="off">
-  <label>Progress point
+  <label><span class="term" data-hint="point">Progress point</span>
     <select id="point"></select>
   </label>
   <fieldset class="scopes" id="scopes">
-    <legend>Show</legend>
+    <legend><span class="term" data-hint="scopes" tabindex="0">Show</span></legend>
   </fieldset>
-  <label>Sort
+  <label><span class="term" data-hint="sort">Sort</span>
     <select id="sort"></select>
   </label>
-  <label title="Hide curves measured at fewer distinct line speedups than this">Min points
+  <label><span class="term" data-hint="minPoints">Min points</span>
     <input id="minPoints" type="number" min="2" max="21" value="3">
   </label>
   <label class="grow">Filter
@@ -45,5 +54,6 @@
 </main>
 
 <div class="tooltip" id="tooltip" role="status" hidden></div>
+<div class="hint" id="hint" role="tooltip" hidden></div>
 </body>
 </html>

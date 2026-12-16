@@ -1,5 +1,7 @@
 // cozgo causal-profile viewer. No dependencies; served by `cozgo view`.
 
+import { initHints, readCurve, readChange, startTour } from './learn.js';
+
 const $ = (id) => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
 const SCOPES = [
@@ -20,6 +22,7 @@ const state = {
   query: '',
   selected: null,
   showTable: false,
+  learn: localStorage.getItem('cozgo-learn') === '1',
   rows: [],
 };
 
@@ -205,6 +208,11 @@ function wireControls() {
     localStorage.setItem('cozgo-theme', root.dataset.theme);
     themeLabel();
   });
+  $('learn').addEventListener('click', () => setLearn(!state.learn));
+  $('tourBtn').addEventListener('click', () => startTour(tourSteps()));
+  $('welcomeTour').addEventListener('click', () => { dismissWelcome(); startTour(tourSteps()); });
+  $('welcomeLearn').addEventListener('click', () => { dismissWelcome(); setLearn(true); });
+  $('welcomeClose').addEventListener('click', dismissWelcome);
   let t;
   window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(renderDetail, 100); });
 }
@@ -236,7 +244,7 @@ function renderHeader() {
       el('span', { text: i === 0 ? 'Before' : 'After' }, f);
     }
     el('span', { class: 'name', text: p.name }, f);
-    el('span', { text: `${num(p.experiments)} experiments · ${p.runs} run${p.runs === 1 ? '' : 's'} · ${dur(p.runtimeNs)}` }, f);
+    el('span', { class: 'term', 'data-hint': 'runs', tabindex: 0, text: `${num(p.experiments)} experiments · ${p.runs} run${p.runs === 1 ? '' : 's'} · ${dur(p.runtimeNs)}` }, f);
   });
   const warnings = state.data.profiles.flatMap((p) => (p.warnings || []).map((w) => `${p.name}: ${w}`));
   $('warnings').hidden = !warnings.length;
@@ -248,8 +256,8 @@ function renderHeader() {
 function renderList() {
   document.body.classList.toggle('compare', compare());
   $('listHead').innerHTML = compare()
-    ? '<span>#</span><span>Line</span><span>Curves</span><span class="num">Impact</span><span class="num">Change</span>'
-    : '<span>#</span><span>Line</span><span>Curve</span><span class="num">Impact</span><span class="num">Max</span>';
+    ? '<span>#</span><span>Line</span><span><span class="term" data-hint="curve" tabindex="0">Curves</span></span><span class="num"><span class="term" data-hint="impact" tabindex="0">Impact</span></span><span class="num"><span class="term" data-hint="change" tabindex="0">Change</span></span>'
+    : '<span>#</span><span>Line</span><span><span class="term" data-hint="curve" tabindex="0">Curve</span></span><span class="num"><span class="term" data-hint="impact" tabindex="0">Impact</span></span><span class="num"><span class="term" data-hint="max" tabindex="0">Max</span></span>';
 
   const rows = $('rows');
   rows.innerHTML = '';
@@ -267,7 +275,7 @@ function renderList() {
     const where = el('div', { class: 'where' }, row);
     const fn = el('div', { class: 'fn', text: r.name.title }, where);
     const scope = r.name.info.scope;
-    if (scope && scope !== 'app') el('span', { class: 'badge', text: scope === 'dep' ? 'dep' : scope === 'go' ? 'Go' : 'C' }, fn);
+    if (scope && scope !== 'app') el('span', { class: 'badge', text: scope === 'dep' ? 'dep' : scope === 'go' ? 'Go' : 'C', 'data-hint': scope === 'c' ? null : scope }, fn);
     const loc = el('div', { class: 'loc', title: r.loc }, where);
     el('bdi', { text: `${shortPath(r.name.file, r.name.info)}:${r.name.line}` }, loc);
     row.appendChild(sparkline(r, yDom));
@@ -319,14 +327,15 @@ function renderDetail() {
   }
   const { name } = row;
   const h = el('h1', { text: name.title }, d);
-  if (name.info.scope === 'dep' && name.info.module) el('span', { class: 'badge', text: name.info.module }, h);
-  if (name.info.scope === 'go') el('span', { class: 'badge', text: 'Go runtime/stdlib' }, h);
+  if (name.info.scope === 'dep' && name.info.module) el('span', { class: 'badge', text: name.info.module, 'data-hint': 'dep', tabindex: 0 }, h);
+  if (name.info.scope === 'go') el('span', { class: 'badge', text: 'Go runtime/stdlib', 'data-hint': 'go', tabindex: 0 }, h);
   el('div', { class: 'path', text: row.loc }, d);
 
   const tiles = el('div', { class: 'tiles' }, d);
   const tile = (label, value, delta) => {
     const t = el('div', { class: 'tile' }, tiles);
-    el('div', { class: 'label', text: label }, t);
+    const key = { Impact: 'impact', 'Max speedup': 'max', Experiments: 'experiments', Samples: 'samples' }[label];
+    el('span', { class: 'label term', text: label, 'data-hint': key, tabindex: 0 }, el('div', {}, t));
     el('div', { class: 'value', text: value }, t);
     if (delta) el('div', { class: 'delta ' + (delta.cls || ''), text: delta.text }, t);
   };
@@ -341,6 +350,7 @@ function renderDetail() {
   }
   tile('Experiments', num(compare() ? (row.a?.experiments || 0) + (row.b?.experiments || 0) : m.experiments));
   tile('Samples', num(row.samples));
+  const verdictSlot = el('div', {}, d);
 
   // Chart card
   const card = el('div', { class: 'card' }, d);
@@ -363,6 +373,14 @@ function renderDetail() {
   toggle.addEventListener('click', () => { state.showTable = !state.showTable; renderDetail(); });
   if (state.showTable) dataTable(card, curves);
 
+  if (state.learn) {
+    const card = explainCard(d, row);
+    const pill = el('button', { class: 'verdict', type: 'button' }, verdictSlot);
+    pill.append(card.verdicts.join(' · ') + ' ');
+    el('span', { 'aria-hidden': 'true', text: '↓' }, pill);
+    pill.addEventListener('click', () => card.box.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+
   // Source card
   const src = el('div', { class: 'card' }, d);
   el('h2', { text: 'Source' }, src);
@@ -370,6 +388,123 @@ function renderDetail() {
   loadSource(row.loc, src, sub);
 
   helpText(d);
+}
+
+function pointKind(name) {
+  return allPoints().find((p) => p.name === name)?.kind;
+}
+
+function explainCard(parent, row) {
+  const box = el('div', { class: 'card explain' }, parent);
+  el('div', { class: 'eyebrow', text: 'Learning mode' }, box);
+  const verdicts = [];
+  const add = (reading) => {
+    verdicts.push(reading.verdict);
+    el('h2', { text: reading.verdict }, box);
+    for (const t of reading.text) el('p', { text: t }, box);
+  };
+  const name = row.name.info.func ? `${row.name.title} (line ${row.name.line})` : row.name.title;
+  if (compare()) {
+    add(readChange({ name, before: row.a, after: row.b }));
+  }
+  const m = compare() ? row.b || row.a : row.main;
+  const series = m.series.reduce((a, b) => (b.impact > a.impact ? b : a));
+  const byImpact = [...state.rows].sort((x, y) => y.main.impact - x.main.impact);
+  const bySamples = [...state.rows].sort((x, y) => y.samples - x.samples);
+  add(readCurve({
+    series,
+    name,
+    kind: pointKind(series.point),
+    rank: byImpact.findIndex((r) => r.loc === row.loc) + 1,
+    total: state.rows.length,
+    samples: row.samples,
+    samplesRank: bySamples.findIndex((r) => r.loc === row.loc) + 1,
+    experiments: m.experiments,
+  }));
+  if (state.point === '*' && m.series.length > 1) {
+    el('p', { class: 'note', text: `This reading uses “${series.point}”, the progress point this line affects most. Pick a progress point above to read another.` }, box);
+  }
+  return { box, verdicts };
+}
+
+function tourSteps() {
+  const top = state.rows[0];
+  const pts = allPoints();
+  const steps = [
+    {
+      title: 'What “faster” means',
+      target: () => $('point').closest('label'),
+      text: [
+        'Coz needs to know what progress looks like. You mark it in code: NamedProgress counts finished work (throughput), Begin and End time each transaction (latency).',
+        `This profile has ${pts.length} progress point${pts.length === 1 ? '' : 's'}: ${pts.map((p) => `${p.name} (${p.kind})`).join(', ')}.`,
+      ],
+    },
+    {
+      title: 'Lines ranked by payoff',
+      target: () => $('rows').querySelector('.row'),
+      text: [
+        'Coz picks a line, pretends it is faster, and measures how much the program speeds up. It repeats this thousands of times for many lines.',
+        top ? `The top line, ${top.name.title}, gives the biggest average speedup (+${(top.main.impact * 100).toFixed(1)}% impact). The tiny curves share one scale, so taller means more payoff.` : '',
+      ].filter(Boolean),
+    },
+    {
+      title: 'The causal curve',
+      target: () => document.querySelector('.chart svg'),
+      text: [
+        'Across: how much faster Coz made the line. Up: how much faster the program got. Hover to see each measurement and how many experiments back it.',
+        'Steep means the line is on the critical path. Flat means it is not, however busy it looks. Below zero means speeding it up hurts, usually because of contention.',
+      ],
+    },
+    {
+      title: 'Impact is not the same as hot',
+      target: () => document.querySelector('.tiles'),
+      text: [
+        'Samples count how often a line was running: what a regular profiler shows. Impact is what Coz measured: what optimizing the line would actually buy.',
+        'Sort by Samples to see how differently a sampling profiler would rank the same lines.',
+      ],
+    },
+    {
+      title: 'Your code, dependencies, or Go',
+      target: () => $('scopes'),
+      text: [
+        'Go programs spend time in the runtime too: allocation, scheduling, channel and lock waits. Those lines show what your code triggers. Filter them in or out here.',
+      ],
+    },
+    {
+      title: 'Source',
+      target: () => document.querySelector('.code') || [...document.querySelectorAll('.card h2')].find((h) => h.textContent === 'Source')?.parentElement,
+      text: ['The code around the selected line, from your machine. If it is not found, start the viewer with -src or -map to say where the sources live.'],
+    },
+  ];
+  if (compare()) {
+    steps.push({
+      title: 'Comparing runs',
+      target: () => $('listHead').querySelector('[data-hint="change"]'),
+      text: [
+        'Change is the newer run’s impact minus the older one’s. After an optimization, the line you sped up usually drops: it has less left to give.',
+        'Lines that rise now account for a bigger share of what is left, so they are candidates for the next round.',
+      ],
+    });
+  }
+  steps.push({
+    title: 'Keep the explanations',
+    target: () => $('learn'),
+    text: ['Learning mode adds a plain-language reading next to every curve. Dotted underlines anywhere explain a term on hover.'],
+  });
+  return steps;
+}
+
+function setLearn(on) {
+  if (on) dismissWelcome();
+  state.learn = on;
+  localStorage.setItem('cozgo-learn', on ? '1' : '0');
+  $('learn').setAttribute('aria-pressed', on ? 'true' : 'false');
+  renderDetail();
+}
+
+function dismissWelcome() {
+  $('welcome').hidden = true;
+  localStorage.setItem('cozgo-welcomed', '1');
 }
 
 function helpText(parent) {
@@ -464,8 +599,9 @@ function drawChart(box, curves) {
   for (const t of [0, 0.25, 0.5, 0.75, 1]) {
     el('text', { x: x(t), y: H - M.b + 18, 'text-anchor': t === 0 ? 'start' : t === 1 ? 'end' : 'middle', text: `${t * 100}%` }, svg);
   }
-  el('text', { class: 'axis-title', x: (M.l + W - M.r) / 2, y: H - 6, 'text-anchor': 'middle', text: 'Line speedup' }, svg);
-  el('text', { class: 'axis-title', x: -(M.t + H - M.b) / 2, y: 13, transform: 'rotate(-90)', 'text-anchor': 'middle', text: 'Program speedup' }, svg);
+  el('text', { class: 'axis-title term', 'data-hint': 'lineSpeedup', x: (M.l + W - M.r) / 2, y: H - 6, 'text-anchor': 'middle', text: 'Line speedup' }, svg);
+  el('text', { class: 'axis-title term', 'data-hint': 'programSpeedup', x: -(M.t + H - M.b) / 2, y: 13, transform: 'rotate(-90)', 'text-anchor': 'middle', text: 'Program speedup' }, svg);
+
 
   for (const c of curves) {
     const ms = c.series.measurements;
@@ -559,7 +695,10 @@ async function poll() {
   if (theme) document.documentElement.dataset.theme = theme;
   state.selected = decodeURIComponent(location.hash.slice(1)) || null;
   wireControls();
+  initHints();
   themeLabel();
+  $('learn').setAttribute('aria-pressed', state.learn ? 'true' : 'false');
+  if (!localStorage.getItem('cozgo-welcomed')) $('welcome').hidden = false;
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', themeLabel);
   try {
     await load();

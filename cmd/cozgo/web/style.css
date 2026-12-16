@@ -181,3 +181,63 @@ table.data th { color: var(--text-2); font-weight: 500; }
 .tooltip .r { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .tooltip .r span:first-child { display: inline-flex; align-items: center; gap: 6px; }
 .tooltip .v { font-variant-numeric: tabular-nums; font-weight: 600; }
+
+/* ---------- learning aids ---------- */
+.term { text-decoration: underline dotted var(--text-2); text-underline-offset: 3px; cursor: help; }
+svg .term { text-decoration: underline dotted; }
+.term:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.hint {
+  position: fixed; z-index: 20; max-width: 320px; pointer-events: none;
+  background: var(--text); color: var(--surface);
+  border-radius: 8px; padding: 10px 12px; font-size: 12.5px; line-height: 1.45;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+}
+.hint-title { font-weight: 600; margin-bottom: 2px; }
+
+.primary {
+  background: var(--accent); color: #fff; border: 0; border-radius: 6px;
+  padding: 5px 12px; font-size: 13px; cursor: pointer; min-height: 30px;
+}
+.primary:hover { filter: brightness(1.08); }
+.toggle[aria-pressed="true"] { background: var(--select); border-color: var(--accent); color: var(--text); }
+.ghost.icon { border: 0; font-size: 18px; line-height: 1; padding: 2px 6px; }
+
+.welcome {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin: 0; padding: 10px 20px; background: var(--select); border-bottom: 1px solid var(--border);
+}
+.welcome p { margin: 0; flex: 1; min-width: 260px; }
+
+.explain { border-left: 3px solid var(--accent); }
+.explain .eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2); margin-bottom: 6px; }
+.explain h2 { font-size: 15px; margin: 0 0 4px; }
+.explain h2:not(:first-of-type) { margin-top: 14px; }
+.explain p { margin: 0 0 6px; max-width: 75ch; }
+.explain .note { color: var(--text-2); font-size: 12px; margin-top: 10px; }
+
+.tour-spot {
+  position: fixed; z-index: 30; pointer-events: none; border-radius: 8px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45), 0 0 0 2px var(--accent);
+  transition: all 0.2s ease;
+}
+@media (prefers-reduced-motion: reduce) { .tour-spot { transition: none; } }
+.tour-card {
+  position: fixed; z-index: 31; width: 340px; max-width: calc(100vw - 16px);
+  background: var(--surface); color: var(--text); border-radius: 12px; padding: 16px 18px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+.tour-card h2 { font-size: 16px; margin: 2px 0 8px; }
+.tour-card p { margin: 0 0 8px; font-size: 13.5px; }
+.tour-count { font-size: 12px; color: var(--text-2); }
+.tour-nav { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.tour-nav button:disabled { opacity: 0.4; cursor: default; }
+.verdict {
+  display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 0;
+  border: 1px solid var(--accent); background: var(--select); color: var(--text);
+  border-radius: 999px; padding: 4px 12px; font-size: 13px; cursor: pointer;
+}
+.verdict:hover { filter: brightness(0.97); }
+:root[data-theme="dark"] .tour-spot { box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.65), 0 0 0 2px var(--accent); }
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .tour-spot { box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.65), 0 0 0 2px var(--accent); }
+}
