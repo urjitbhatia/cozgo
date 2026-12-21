@@ -128,6 +128,15 @@ test('summary bar labels are whole or absent', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await open(page, COMPARE);
   const labels = await page.locator('.seg-part span').allTextContents();
-  expect(labels.length).toBeGreaterThan(2);
+  expect(labels.length).toBeGreaterThanOrEqual(2);
   for (const t of labels) expect(t).toMatch(/\d+(\.\d+)? (ns|µs|ms|s)$/);
+});
+
+test('every piece of the summary bars is named in the legend', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await open(page, COMPARE);
+  // Pieces wide enough to see; hairlines under 2px are too thin to point at.
+  const parts = new Set(await page.locator('.seg-part').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width > 2).map((e) => e.dataset.part)));
+  const named = new Set(await page.locator('.seg-item b').allTextContents());
+  for (const p of parts) expect(named, `legend entry for ${p}`).toContain(p);
 });

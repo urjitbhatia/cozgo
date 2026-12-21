@@ -3,7 +3,7 @@
 // One profile: lines ranked by how much faster the program would get if each
 // were sped up (Coz's causal curves).
 // Two profiles: what changed between them, in time per unit of progress, and
-// which lines it came from. Coz's curves move to a "What to optimize next" tab,
+// which lines it came from. Coz's curves move to a "Room left to improve" tab,
 // because they are relative to each run's own speed and do not compare across
 // runs.
 
@@ -18,7 +18,7 @@ const SCOPES = [
   { id: 'c', label: 'C/C++' },
 ];
 const SORTS_SINGLE = [['impact', 'Payoff (average)'], ['max', 'Best case'], ['samples', 'Samples']];
-const SORTS_COMPARE = [['saved', 'Time saved'], ['after', 'Time after'], ['next', 'What to optimize next']];
+const SORTS_COMPARE = [['saved', 'Time saved'], ['after', 'Time after'], ['next', 'Room left to improve']];
 // Below this many experiments a line's numbers are mostly noise.
 const FEW = 30;
 
@@ -101,8 +101,8 @@ function timeKnown() {
 // Words for the selected progress point.
 function unitWords(point = state.point) {
   return pointKind(point) === 'latency'
-    ? { each: `each “${point}”`, per: `per “${point}”`, short: `“${point}”` }
-    : { each: `each “${point}” unit`, per: `per “${point}” unit`, short: `“${point}” unit` };
+    ? { each: `each ${point}`, per: `per ${point}`, short: point }
+    : { each: `each unit of ${point}`, per: `per unit of ${point}`, short: `unit of ${point}` };
 }
 
 function usable(series) { return series && series.measurements.length >= state.minPoints; }
@@ -381,7 +381,7 @@ function renderSummary() {
   if (!compare()) return;
   if (!timeKnown()) {
     el('h2', { class: 'headline', text: 'Before and after' }, box);
-    el('p', { class: 'sub', text: `Coz did not record a time for “${state.point}” in both runs, so only its relative curves can be compared. See “What to optimize next”.` }, box);
+    el('p', { class: 'sub', text: `Coz did not record a time for ${state.point} in both runs, so only its relative curves can be compared. See “Room left to improve”.` }, box);
     return;
   }
   const b0 = baselineOf(0, state.point), b1 = baselineOf(1, state.point);
@@ -389,14 +389,17 @@ function renderSummary() {
   const latency = pointKind(state.point) === 'latency';
   const ratio = b0 / b1;
   const same = Math.abs(ratio - 1) < 0.03;
-  const subject = latency ? `Each “${state.point}”` : `“${state.point}”`;
-  const headline = same
-    ? `${subject} runs at about the same speed: ${fmtTime(b0)} → ${fmtTime(b1)}`
+  // The progress point's name is set in the user's code, so it is shown as code
+  // and explains itself on hover.
+  const rest = same
+    ? ` runs at about the same speed: ${fmtTime(b0)} → ${fmtTime(b1)}`
     : latency
-      ? `${subject} got ${ratio > 1 ? `${ratio.toFixed(1)}× faster` : `${(1 / ratio).toFixed(1)}× slower`}: ${fmtTime(b0)} → ${fmtTime(b1)}`
-      : `${subject} throughput ${ratio > 1 ? `rose ${ratio.toFixed(1)}×` : `fell ${(1 / ratio).toFixed(1)}×`}: one every ${fmtTime(b0)} → one every ${fmtTime(b1)}`;
+      ? ` got ${ratio > 1 ? `${ratio.toFixed(1)}× faster` : `${(1 / ratio).toFixed(1)}× slower`}: ${fmtTime(b0)} → ${fmtTime(b1)}`
+      : ` throughput ${ratio > 1 ? `rose ${ratio.toFixed(1)}×` : `fell ${(1 / ratio).toFixed(1)}×`}: one every ${fmtTime(b0)} → one every ${fmtTime(b1)}`;
   const h = el('h2', { class: 'headline' }, box);
-  h.append(headline + ' ');
+  if (latency) h.append('Each ');
+  el('code', { class: 'pname term', 'data-hint': latency ? 'pointNameLatency' : 'pointNameThroughput', tabindex: 0, text: state.point }, h);
+  h.append(rest + ' ');
   el('span', { class: 'delta-text', text: `(${b1 <= b0 ? '−' : '+'}${fmtTime(Math.abs(b1 - b0))} ${u.per})` }, h);
 
   // Function totals from every line measured in both runs, whatever the filters.
@@ -423,8 +426,9 @@ function renderSummary() {
       parts.push({ name: 'total', v: b });
     }
     const total = parts.reduce((s, p) => s + p.v, 0);
-    for (const p of parts) {
-      const seg = el('div', { class: 'seg-part' + (p.rest ? ' rest' : ''), title: `${p.name}: ${fmtTime(p.v)}` }, track);
+    for (const [k, p] of parts.filter((q) => q.v > 0).entries()) {
+      const seg = el('div', { class: 'seg-part' + (p.rest ? ' rest' : ''), title: `${p.name}: ${fmtTime(p.v)}`, 'data-part': p.name }, track);
+      if (k % 2) seg.classList.add('alt');
       seg.style.flex = `${p.v / total} 1 0`; // sized by value alone, never by its label
       seg.dataset.labels = JSON.stringify([`${p.name} ${fmtTime(p.v)}`, fmtTime(p.v)]);
     }
@@ -433,6 +437,7 @@ function renderSummary() {
   }
 
   refitLabels(); // after every segment is in place, so their widths are final
+  if (adds) summaryLegend(box, funcs, b0, b1);
   const story = el('p', { class: 'story' }, box);
   story.textContent = summaryStory(funcs, b0, b1, u);
   const note = el('p', { class: 'note' }, box);
@@ -440,6 +445,34 @@ function renderSummary() {
     ? 'Function times are estimated from Coz’s experiments. '
     : 'Line estimates don’t add up to the total here (common in concurrent programs), so only totals are shown. ');
   el('span', { class: 'term', 'data-hint': 'estimated', tabindex: 0, text: 'How is this measured?' }, note);
+}
+
+// summaryLegend names every piece of the bars, including slivers too thin to
+// label, with its before and after time. Hovering an entry lights up its pieces.
+function summaryLegend(box, funcs, b0, b1) {
+  const lg = el('div', { class: 'seg-legend' }, box);
+  el('span', { class: 'seg-legend-title', text: 'Each bar is split by function, left to right:' }, lg);
+  const items = funcs.slice(0, 4).map((f) => [f.title, f.c0, f.c1]);
+  const rest = funcs.slice(4);
+  if (rest.length) items.push(['other lines', rest.reduce((s, f) => s + f.c0, 0), rest.reduce((s, f) => s + f.c1, 0)]);
+  const sum0 = items.reduce((s, i) => s + i[1], 0), sum1 = items.reduce((s, i) => s + i[2], 0);
+  if (b0 - sum0 > 0.02 * b0 || b1 - sum1 > 0.02 * b1) items.push(['not attributed', Math.max(0, b0 - sum0), Math.max(0, b1 - sum1), true]);
+  const tiny = 0.005 * Math.max(b0, b1); // too small to see in either bar
+  for (const [name, c0, c1, rest] of items) {
+    if (c0 <= tiny && c1 <= tiny) continue;
+    const it = el('span', { class: 'seg-item' + (rest ? ' rest' : ''), tabindex: 0 }, lg);
+    if (rest) {
+      it.classList.add('term');
+      it.dataset.hint = 'notAttributed';
+    }
+    el('b', { text: name }, it);
+    it.append(` ${fmtTime(c0)} → ${fmtTime(c1)}`);
+    const light = (on) => box.querySelectorAll(`.seg-part[data-part="${CSS.escape(name)}"]`).forEach((s) => s.classList.toggle('lit', on));
+    it.addEventListener('pointerenter', () => light(true));
+    it.addEventListener('pointerleave', () => light(false));
+    it.addEventListener('focus', () => light(true));
+    it.addEventListener('blur', () => light(false));
+  }
 }
 
 // fitLabel puts the longest of labels that fits whole inside box, or none:
@@ -555,7 +588,7 @@ function renderCompareList() {
     class: 'sub',
     text: 'Each row is a source line in your program, grouped by function. These are not separate runs: '
       + 'every line has a Before and an After value. '
-      + (timed ? { saved: 'Sorted by time saved.', after: 'Sorted by time after.', next: 'Sorted by what to optimize next.' }[state.sort] : ''),
+      + (timed ? { saved: 'Sorted by time saved.', after: 'Sorted by time after.', next: 'Sorted by room left to improve.' }[state.sort] : ''),
   }, $('listTitle'));
   $('listHead').innerHTML = timed
     ? '<span>Function / line</span><span><span class="swatch before"></span>Before <span class="swatch after"></span>After</span>'
@@ -705,7 +738,7 @@ function singleDetail(d, row) {
   ]);
   const verdictSlot = el('div', {}, d);
   const card = el('div', { class: 'card' }, d);
-  const pt = state.point === '*' ? 'each progress point' : `“${state.point}”`;
+  const pt = state.point === '*' ? 'each progress point' : state.point;
   el('h2', { text: 'If you sped this line up, how much faster would the program get?' }, card);
   el('p', { class: 'sub', text: `Coz’s measurements for ${pt}. Across: how much faster the line was made. Up: how much faster the program got.` }, card);
   const curves = m.series.map((s) => ({ label: s.point, color: color(pointSlot(s.point)), series: s }));
@@ -729,7 +762,7 @@ function compareDetail(d, row) {
 
   const tabs = el('div', { class: 'tabs', role: 'tablist' }, d);
   const panels = {};
-  for (const [id, label] of [['changed', 'What changed'], ['next', 'What to optimize next']]) {
+  for (const [id, label] of [['changed', 'Before vs after'], ['next', 'Room left to improve']]) {
     const b = el('button', { type: 'button', role: 'tab', id: `tab-${id}`, 'aria-selected': state.tab === id ? 'true' : 'false', 'aria-controls': `panel-${id}`, text: label }, tabs);
     b.addEventListener('click', () => { state.tab = id; renderDetail(); });
     b.addEventListener('keydown', (e) => {
@@ -738,6 +771,9 @@ function compareDetail(d, row) {
     panels[id] = el('div', { role: 'tabpanel', id: `panel-${id}`, 'aria-labelledby': `tab-${id}` }, d);
     panels[id].hidden = state.tab !== id;
   }
+  // One line on what each tab answers, so the two are not confused.
+  el('p', { class: 'tab-purpose', text: `Looking back: how much time this line took ${u.per} in the Before run and in the After run.` }, panels.changed);
+  el('p', { class: 'tab-purpose', text: 'Looking ahead: Coz’s prediction, from the After run, of how much faster the program would get if you made this line faster still. Use it to choose what to work on next.' }, panels.next);
 
   // What changed: this line's time before and after, against the whole unit.
   const p = panels.changed;
@@ -781,7 +817,7 @@ function compareDetail(d, row) {
       for (const t of reading.text) el('p', { text: t }, ex);
     }
   } else {
-    el('p', { class: 'sub', text: timed ? 'This line has no curve in one of the runs.' : `No time was recorded for “${state.point}”, so changes can only be read from the curves in “What to optimize next”.` }, p);
+    el('p', { class: 'sub', text: timed ? 'This line has no curve in one of the runs.' : `No time was recorded for ${state.point}, so changes can only be read from the curves in “Room left to improve”.` }, p);
   }
 
   // What to optimize next: Coz's curve for the newer run.
@@ -856,7 +892,7 @@ function curveReading(parent, row, m, eyebrow) {
   el('h2', { text: reading.verdict }, box);
   for (const t of reading.text) el('p', { text: t }, box);
   if (state.point === '*' && m.series.length > 1) {
-    el('p', { class: 'note', text: `This reading uses “${series.point}”, the progress point this line affects most. Pick a progress point above to read another.` }, box);
+    el('p', { class: 'note', text: `This reading uses ${series.point}, the progress point this line affects most. Pick a progress point above to read another.` }, box);
   }
   return { box, verdict: reading.verdict };
 }
@@ -908,7 +944,7 @@ function tourSteps() {
         text: ['The selected line’s time before and after. The light track is the whole unit of progress, so you can see both the time and the share.'],
       },
       {
-        title: 'What to optimize next',
+        title: 'Room left to improve',
         target: () => $('tab-next'),
         text: [
           'Coz’s own view: if you sped this line up further, how much faster would the program get? It ranks what to work on next.',

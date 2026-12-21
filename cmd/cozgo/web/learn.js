@@ -27,8 +27,20 @@ export const HINTS = {
     body: 'Payoff is how Coz ranks lines. Samples is how a regular sampling profiler would rank them: the gap between the two orders is what causal profiling adds. When comparing runs, Time saved puts the code that improved most first.',
   },
   minPoints: {
-    title: 'Min points',
-    body: 'Hides curves measured at fewer distinct line speedups than this. Raise it to see only well-supported curves; lower it to see lines Coz barely tested.',
+    title: 'Min points: how much evidence a line needs',
+    body: 'Coz tests each line at several speedups (0%, 5%, 10% … 100%). Every speedup it managed to test becomes one point on that line’s curve. A line tested at only two or three speedups gives a curve that is mostly guesswork, so lines with fewer points than this number are hidden from the list. The default, 3, shows nearly everything. Raise it (say to 6 or 10) to keep only lines Coz measured thoroughly; lower it to 2 to see every line Coz touched, however briefly.',
+  },
+  pointNameLatency: {
+    title: 'Your progress point',
+    body: 'This is the name you gave a transaction in your code, with cozgo.Begin("name") and cozgo.End("name"). Every time on this page is per one such transaction: from its Begin to its End. Pick a different one under Progress point.',
+  },
+  pointNameThroughput: {
+    title: 'Your progress point',
+    body: 'This is the name you gave a unit of work in your code, with cozgo.NamedProgress("name") or cozgo.Progress(). Every time on this page is per one unit: the time between two calls to it. Pick a different one under Progress point.',
+  },
+  notAttributed: {
+    title: 'Not attributed',
+    body: 'Time Coz measured in the whole transaction that it could not tie to any one line, for example lines it never tested or time spent waiting. It is part of the total, not an error.',
   },
   curve: {
     title: 'Speedup curve',
@@ -224,7 +236,7 @@ export function readLineChange({ name, unit, unitShort, c0, c1, b0, b1, same, fm
   if (same) {
     const text = [share];
     text.push(b1 < b0
-      ? `The line costs about the same time as before, but the rest got faster, so it is now a bigger share of each ${unitShort}. If you want more speed, it is a candidate for the next optimization: see “What to optimize next”.`
+      ? `The line costs about the same time as before, but the rest got faster, so it is now a bigger share of each ${unitShort}. If you want more speed, it is a candidate for the next optimization: see “Room left to improve”.`
       : 'The line costs about the same time as before: whatever changed between the runs did not touch it.');
     return { verdict: 'Unchanged', text };
   }

@@ -86,7 +86,7 @@ saved; lines with too few experiments are set aside rather than ranked. Times ar
 from Coz's experiments: the total from those where nothing was sped up, each line's part from
 its causal curve.
 
-Coz's own curves are on a separate **What to optimize next** tab, for the newer run. Their
+Coz's own curves are on a separate **Room left to improve** tab, for the newer run. Their
 percentages are relative to each run's own speed, so after you optimize a line its curve
 drops (there is less left to gain) even though the program got faster: they rank what to work
 on next, not what changed.
