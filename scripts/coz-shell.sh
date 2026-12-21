@@ -34,6 +34,27 @@ docker_up() { "$DOCKER" info >/dev/null 2>&1; }
 # Start Docker if it is not running, and wait for it.
 ensure_docker() {
 	docker_up && return 0
+	# Docker Desktop links the CLI into PATH on first launch; use its bundled copy
+	# until then.
+	if ! command -v "$DOCKER" >/dev/null 2>&1 && [ "$(uname -s)" = Darwin ]; then
+		local app
+		for app in /Applications/Docker.app "$HOME/Applications/Docker.app"; do
+			if [ -x "$app/Contents/Resources/bin/docker" ]; then
+				PATH="$PATH:$app/Contents/Resources/bin"
+				export PATH
+				break
+			fi
+		done
+		if ! command -v "$DOCKER" >/dev/null 2>&1 && [ -d /Applications/Docker.app ]; then
+			say "docker CLI not found; starting Docker Desktop to install it..."
+			open -a Docker || true
+			local i=0
+			while ! command -v "$DOCKER" >/dev/null 2>&1 && [ "$i" -lt 15 ]; do
+				sleep 2
+				i=$((i + 1))
+			done
+		fi
+	fi
 	command -v "$DOCKER" >/dev/null 2>&1 ||
 		die "docker not found. Install Docker Desktop (https://www.docker.com/products/docker-desktop/) or Colima."
 
@@ -72,10 +93,12 @@ build_image() {
 	[ -f "$COZ_DIR/Dockerfile" ] || die "missing $COZ_DIR/Dockerfile"
 	local args=(build -t "$IMAGE" -f "$COZ_DIR/Dockerfile")
 	[ -n "$PLATFORM" ] && args+=(--platform "$PLATFORM")
-	say "building $IMAGE..."
 	if [ -t 2 ]; then
+		say "building $IMAGE..."
 		"$DOCKER" "${args[@]}" "$COZ_DIR" >&2
 	else
+		"$DOCKER" image inspect "$IMAGE" >/dev/null 2>&1 ||
+			say "building the Coz image (first time takes a few minutes)..."
 		# Not a terminal: keep scripted output clean; errors still go to stderr.
 		"$DOCKER" "${args[@]}" -q "$COZ_DIR" >/dev/null
 	fi
@@ -89,6 +112,7 @@ run_flags() {
 	[ -f "$file" ] || return 0
 	while IFS= read -r line || [ -n "$line" ]; do
 		line=${line%%#*}
+		set -f
 		for word in $line; do
 			val=${word##*=}
 			if [ "$val" != "$word" ] && [ "${val#/}" = "$val" ] && [ -e "$REPO/$val" ]; then
@@ -96,6 +120,7 @@ run_flags() {
 			fi
 			printf '%s\n' "$word"
 		done
+		set +f
 	done <"$file"
 }
 
@@ -106,10 +131,10 @@ fix_ownership() {
 	[ "$(uname -s)" = Linux ] || return 0
 	uid=$(id -u) gid=$(id -g)
 	[ "$uid" = 0 ] && return 0
-	local files=()
-	while IFS= read -r f; do files+=("$f"); done < <(find "$REPO" -user 0 -newer "$stamp" 2>/dev/null)
-	[ "${#files[@]}" -eq 0 ] && return 0
-	"$DOCKER" run --rm -v "$REPO:$REPO" --entrypoint chown "$IMAGE" "$uid:$gid" "${files[@]}" >/dev/null 2>&1 ||
+	# Skip .git and node_modules; chown in batches through xargs.
+	{ find "$REPO" \( -name .git -o -name node_modules \) -prune -o \
+		-user 0 -newer "$stamp" -print0 2>/dev/null || true; } |
+		xargs -0 -r "$DOCKER" run --rm -v "$REPO:$REPO" --entrypoint chown "$IMAGE" "$uid:$gid" >/dev/null 2>&1 ||
 		say "warning: some files in $REPO are owned by root"
 }
 
@@ -131,7 +156,6 @@ main() {
 		-v "$REPO:$REPO" -w "$workdir"
 		-v "$CACHE_VOLUME:/cache"
 		-e GOCACHE=/cache/go-build -e GOMODCACHE=/cache/mod
-		-e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)"
 	)
 	local flag
 	while IFS= read -r flag; do args+=("$flag"); done < <(run_flags)

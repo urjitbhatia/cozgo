@@ -6,7 +6,7 @@
 #   docker run --rm -it $(cat docker/coz/run-flags) -v "$REPO:$REPO" -w "$PWD" cozgo-coz:latest
 #
 # Run flags (docker/coz/run-flags), checked on Docker Desktop 29.2.1 / linuxkit 6.12, arm64:
-#   --cap-add PERFMON  perf_event_open fails with EACCES without it
+#   --cap-add PERFMON  perf_event_open fails with EPERM without it
 #                      (perf_event_paranoid is 2 in the Docker Desktop VM). Docker's
 #                      default seccomp profile allows perf_event_open once the
 #                      container holds CAP_PERFMON, so no custom seccomp profile,
@@ -48,7 +48,10 @@ RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
 #  GOEXPERIMENT=nodwarf5: Go 1.25+ emits DWARF 5 for Go code too, and coz aborts with
 #      "unknown compilation unit version 5". Drop this if Go removes the switch;
 #      then pin GO_VERSION to 1.24.x instead.
-#  -N -l: no optimisation or inlining, so samples map to the right lines.
+#  -N -l: no optimisation or inlining, so samples map to the right lines. This also
+#      makes `go test` and benchmarks in the shell unoptimised; set GOFLAGS= to undo.
+# A -ldflags or -gcflags given on the command line replaces the GOFLAGS one, so
+# add -ldflags=-compressdwarf=false (and -gcflags=all="-N -l") yourself then.
 ENV PATH=/usr/local/go/bin:/root/go/bin:$PATH \
     CGO_ENABLED=1 \
     GOEXPERIMENT=nodwarf5 \
