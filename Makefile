@@ -9,8 +9,11 @@ coz-shell:
 coz-image:
 	COZ_NO_RUN=1 scripts/coz-shell.sh
 
+# Tests the library, and the viewer module when it is present.
 test:
 	go test ./...
+	if [ -d viewer ]; then cd viewer && go test ./...; fi
 
+# Browser tests for the viewer.
 e2e:
-	cd e2e && { [ -d node_modules ] || npm ci; } && npm test
+	cd viewer/e2e && { [ -d node_modules ] || npm ci; } && npm test
