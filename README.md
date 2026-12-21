@@ -30,16 +30,28 @@ See [example/main.go](example/main.go).
 
 ## Profiling
 
-1. Install Coz (`apt install coz-profiler` on Debian/Ubuntu). It runs on Linux. On macOS,
-   use a Linux container or VM.
+1. Get Coz. It runs on Linux only. Either install it (`apt install coz-profiler` on
+   Debian/Ubuntu), or, on macOS or Linux with Docker Desktop or Colima, open a shell in a
+   container that has Coz, Go and gcc:
+
+   ```bash
+   make coz-shell                                # starts Docker if needed, builds the image
+   make coz-shell RUN='coz run --- ./app'        # or run one command
+   ```
+
+   The repo is mounted at the same path inside the container, so `profile.coz` lands in your
+   checkout and `cozgo view` on the host can find the source. Run the steps below in that shell.
 2. Build with full debug info, so Coz can map samples to lines:
 
    ```bash
-   CGO_CFLAGS="-g -O2 -gdwarf-4" go build -ldflags=-compressdwarf=false -gcflags=all="-N -l" -o app .
+   GOEXPERIMENT=nodwarf5 CGO_CFLAGS="-g -O2 -gdwarf-4 -gno-variable-location-views" go build -ldflags=-compressdwarf=false -gcflags=all="-N -l" -o app .
    ```
 
    `-gdwarf-4` matters for Coz 0.2.x, which cannot read the DWARF 5 that modern gcc emits by
-   default and aborts with `unknown compilation unit version 5`.
+   default and aborts with `unknown compilation unit version 5`; `GOEXPERIMENT=nodwarf5` does the
+   same for Go 1.25+, which emits DWARF 5 for Go code too. `-gno-variable-location-views`
+   stops gcc 12+ from emitting location views, which break Coz's line table so it runs no
+   experiments. In `make coz-shell` these flags are already set.
 3. Run it under Coz with a realistic load for a while (minutes, not seconds):
 
    ```bash
