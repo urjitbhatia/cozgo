@@ -35,12 +35,18 @@ See [example/main.go](example/main.go).
    container that has Coz, Go and gcc:
 
    ```bash
-   make coz-shell                                # starts Docker if needed, builds the image
+   make coz-shell                                # builds the image if needed, opens bash
    make coz-shell RUN='coz run --- ./app'        # or run one command
+   make coz-shell RUN=coz-sanity-check           # check that Coz can sample here; prints OK
+   make coz-image                                # just build the image
    ```
 
-   The repo is mounted at the same path inside the container, so `profile.coz` lands in your
-   checkout and `cozgo view` on the host can find the source. Run the steps below in that shell.
+   On macOS this starts Docker Desktop (or Colima) if it is not running; on Linux, start the
+   Docker daemon yourself. `RUN=` goes through the shell, so quote it as you would on the command
+   line, but make expands `$`; for commands with variables, call
+   `scripts/coz-shell.sh -- <cmd>` directly. The repo is mounted at the same path inside the
+   container, so `profile.coz` lands in your checkout and `cozgo view` on the host can find the
+   source. Run the steps below in that shell.
 2. Build with full debug info, so Coz can map samples to lines:
 
    ```bash

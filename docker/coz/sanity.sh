@@ -4,8 +4,13 @@
 set -eu
 secs=${1:-15}
 dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
 cd "$dir"
-coz run --- /usr/local/bin/coz-sanity "$secs" >/dev/null
+if ! coz run --- /usr/local/bin/coz-sanity "$secs" >coz.log 2>&1; then
+	echo "FAIL: coz run failed (perf events blocked?)" >&2
+	tail -n 20 coz.log >&2
+	exit 1
+fi
 [ -s profile.coz ] || { echo "FAIL: profile.coz missing or empty" >&2; exit 1; }
 exps=$(grep -c '^experiment' profile.coz || true)
 prog=$(grep -c '^throughput-point' profile.coz || true)
