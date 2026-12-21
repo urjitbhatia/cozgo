@@ -334,3 +334,33 @@ svg .term { text-decoration: underline dotted; }
 .chart-card .note { margin-top: 6px; }
 .detail .tabs { margin-top: 12px; }
 .detail .panel-title { margin-top: 14px; }
+
+/* ---------- one-row controls ---------- */
+.controls { padding: 8px 20px; gap: 8px 18px; align-items: center; }
+.controls label { flex-direction: row; align-items: center; gap: 8px; white-space: nowrap; }
+.controls .grow { min-width: 160px; }
+.controls .grow input { flex: 1; min-width: 0; }
+.scopes { align-items: center; }
+.scopes legend { float: left; width: auto; margin: 0 2px 0 0; display: flex; align-items: center; min-height: 32px; }
+.more { align-self: center; }
+
+/* ---------- detail tools, focus and compact views ---------- */
+.detail-tools { float: right; display: flex; gap: 6px; margin-left: 12px; }
+.detail-tools .ghost { font-size: 12.5px; padding: 4px 10px; }
+.list-title-row { display: flex; align-items: flex-start; gap: 8px; border-bottom: 1px solid var(--border); }
+.list-title-row .list-title { flex: 1; min-width: 0; border-bottom: 0; }
+.list-title-row #compactBtn { margin: 12px 16px 0 0; flex: none; }
+
+body.focus .controls, body.focus .list, body.focus .welcome { display: none; }
+body.focus .layout { grid-template-columns: 1fr; }
+body.focus .detail { padding: 20px max(28px, calc((100vw - 1400px) / 2)) 40px; }
+
+body.compact .layout { grid-template-columns: minmax(260px, 340px) 1fr; }
+body.compact .list .summary, body.compact .list-title .sub { display: none; }
+body.compact.compare .list-head, body.compact.compare .row { grid-template-columns: minmax(0, 1fr) 72px; }
+body.compact.compare .list-head > :nth-child(2), body.compact.compare .list-head > :nth-child(3),
+body.compact.compare .row > :nth-child(2), body.compact.compare .row > :nth-child(3) { display: none; }
+body.compact:not(.compare) .list-head, body.compact:not(.compare) .row { grid-template-columns: 28px minmax(0, 1fr) 64px; }
+body.compact:not(.compare) .list-head > :nth-child(3), body.compact:not(.compare) .row > :nth-child(3),
+body.compact:not(.compare) .list-head > :nth-child(5), body.compact:not(.compare) .row > :nth-child(5) { display: none; }
+@media (max-width: 1000px) { body.compact .layout { grid-template-columns: 1fr; } }

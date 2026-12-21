@@ -287,9 +287,7 @@ function wireControls() {
   $('rows').addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
-    const i = state.rows.findIndex((r) => r.loc === state.selected);
-    const next = state.rows[Math.max(0, Math.min(state.rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
-    if (next) select(next.loc, true);
+    step(e.key === 'ArrowDown' ? 1 : -1);
   });
   $('theme').addEventListener('click', () => {
     const root = document.documentElement;
@@ -304,7 +302,37 @@ function wireControls() {
   $('welcomeLearn').addEventListener('click', () => { dismissWelcome(); setLearn(true); });
   $('welcomeClose').addEventListener('click', dismissWelcome);
   let t;
-  window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(renderDetail, 100); });
+  window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { refitLabels(); renderDetail(); }, 100); });
+  $('compactBtn').addEventListener('click', () => setView('compact', !document.body.classList.contains('compact')));
+  document.addEventListener('keydown', (e) => {
+    if (e.target.closest('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+    const focus = document.body.classList.contains('focus');
+    if (e.key === 'Escape' && focus) setView('focus', false);
+    else if (e.key === 'f') setView('focus', !focus);
+    else if (focus && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'j' || e.key === 'k')) {
+      e.preventDefault();
+      step(e.key === 'ArrowDown' || e.key === 'j' ? 1 : -1);
+    }
+  });
+}
+
+function step(by) {
+  const i = state.rows.findIndex((r) => r.loc === state.selected);
+  const next = state.rows[Math.max(0, Math.min(state.rows.length - 1, i + by))];
+  if (next) select(next.loc, true);
+}
+
+// Views: "focus" hides the list so the detail gets the whole window;
+// "compact" narrows the list to names and changes, and is remembered.
+function setView(name, on) {
+  document.body.classList.toggle(name, on);
+  if (name === 'compact') {
+    localStorage.setItem('cozgo-compact', on ? '1' : '');
+    $('compactBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
+    $('compactBtn').textContent = on ? 'Full list' : 'Compact';
+  }
+  refitLabels();
+  renderDetail();
 }
 
 function themeLabel() {
@@ -377,7 +405,6 @@ function renderSummary() {
   // Line estimates only add up for mostly sequential work; otherwise show totals.
   const adds = funcs.length && Math.abs(sum0 - b0) <= 0.2 * b0 && Math.abs(sum1 - b1) <= 0.2 * b1;
   const max = Math.max(b0, b1);
-  const avail = Math.max(300, box.clientWidth - 160); // px the longest bar gets
   const bars = el('div', { class: 'stack-bars' }, box);
   for (const [i, b, label] of [[0, b0, 'Before'], [1, b1, 'After']]) {
     const row = el('div', { class: 'stack-row' }, bars);
@@ -398,16 +425,14 @@ function renderSummary() {
     const total = parts.reduce((s, p) => s + p.v, 0);
     for (const p of parts) {
       const seg = el('div', { class: 'seg-part' + (p.rest ? ' rest' : ''), title: `${p.name}: ${fmtTime(p.v)}` }, track);
-      seg.style.flexGrow = String(p.v / total);
-      const room = p.v / max;
-      const label = `${p.name} ${fmtTime(p.v)}`;
-      if (room * avail > label.length * 7 + 16) el('span', { text: label }, seg);
-      else if (room > 0.04) el('span', { text: fmtTime(p.v) }, seg);
+      seg.style.flex = `${p.v / total} 1 0`; // sized by value alone, never by its label
+      seg.dataset.labels = JSON.stringify([`${p.name} ${fmtTime(p.v)}`, fmtTime(p.v)]);
     }
     track.setAttribute('aria-label', `${label}: ${fmtTime(b)} ${u.per}. ` + parts.map((p) => `${p.name} ${fmtTime(p.v)}`).join(', '));
     el('span', { class: 'stack-total', text: fmtTime(b) }, row);
   }
 
+  refitLabels(); // after every segment is in place, so their widths are final
   const story = el('p', { class: 'story' }, box);
   story.textContent = summaryStory(funcs, b0, b1, u);
   const note = el('p', { class: 'note' }, box);
@@ -415,6 +440,25 @@ function renderSummary() {
     ? 'Function times are estimated from Coz’s experiments. '
     : 'Line estimates don’t add up to the total here (common in concurrent programs), so only totals are shown. ');
   el('span', { class: 'term', 'data-hint': 'estimated', tabindex: 0, text: 'How is this measured?' }, note);
+}
+
+// fitLabel puts the longest of labels that fits whole inside box, or none:
+// a cut-off number reads as a different number.
+function fitLabel(box, labels) {
+  box.dataset.labels = JSON.stringify(labels);
+  const span = el('span', {}, box);
+  for (const t of labels) {
+    span.textContent = t;
+    if (box.scrollWidth <= box.clientWidth) return;
+  }
+  span.remove();
+}
+
+function refitLabels() {
+  for (const box of document.querySelectorAll('[data-labels]')) {
+    box.querySelector('span')?.remove();
+    fitLabel(box, JSON.parse(box.dataset.labels));
+  }
 }
 
 function summaryFunctions() {
@@ -492,12 +536,12 @@ function renderSingleList() {
 function whereCell(r, withFunc, badgeNoisy = true) {
   const where = el('div', { class: 'where' });
   if (withFunc) {
-    const fn = el('div', { class: 'fn', text: r.name.title }, where);
+    const fn = el('div', { class: 'fn', text: r.name.title, title: r.name.title, 'data-truncates': '' }, where);
     const scope = r.name.info.scope;
     if (scope && scope !== 'app') el('span', { class: 'badge', text: scope === 'dep' ? 'dep' : scope === 'go' ? 'Go' : 'C', 'data-hint': scope === 'c' ? null : scope }, fn);
     if (r.noisy && badgeNoisy) el('span', { class: 'badge', text: 'few measurements', 'data-hint': 'fewMeasurements' }, fn);
   }
-  const loc = el('div', { class: 'loc', title: r.loc }, where);
+  const loc = el('div', { class: 'loc', title: r.loc, 'data-truncates': '' }, where);
   el('bdi', { text: `${shortPath(r.name.file, r.name.info)}:${r.name.line}` }, loc);
   return where;
 }
@@ -531,7 +575,7 @@ function renderCompareList() {
     const head = el('div', { class: 'row group' }, rows);
     const btn = el('button', { type: 'button', class: 'group-btn', 'data-toggle': g.key, 'aria-expanded': open ? 'true' : 'false' }, head);
     el('span', { class: 'caret', 'aria-hidden': 'true', text: open ? '▾' : '▸' }, btn);
-    el('span', { class: 'gname', text: g.title }, btn);
+    el('span', { class: 'gname', text: g.title, title: g.title, 'data-truncates': '' }, btn);
     if (g.info.scope && g.info.scope !== 'app') el('span', { class: 'badge', text: g.info.scope === 'dep' ? 'dep' : g.info.scope === 'go' ? 'Go' : 'C' }, btn);
     if (g.rows.length > 1) el('span', { class: 'count', text: `${g.rows.length} lines` }, btn);
     compareCells(head, g.c0, g.c1, scale, timed, g.rows[0]);
@@ -614,6 +658,17 @@ function renderDetail() {
     return;
   }
   const { name } = row;
+  const focus = document.body.classList.contains('focus');
+  const tools = el('div', { class: 'detail-tools' }, d);
+  if (focus) {
+    const prev = el('button', { type: 'button', class: 'ghost', text: '↑ Previous', title: 'Previous line (k or ↑)' }, tools);
+    prev.addEventListener('click', () => step(-1));
+    const next = el('button', { type: 'button', class: 'ghost', text: '↓ Next', title: 'Next line (j or ↓)' }, tools);
+    next.addEventListener('click', () => step(1));
+  }
+  const fb = el('button', { type: 'button', class: 'ghost toggle', id: 'focusBtn', 'aria-pressed': focus ? 'true' : 'false',
+    title: focus ? 'Show the list again (f or Esc)' : 'Hide the list and give this panel the whole window (f)', text: focus ? 'Exit focus' : 'Focus' }, tools);
+  fb.addEventListener('click', () => setView('focus', !focus));
   const h = el('h1', { text: name.func ? `${name.title}, line ${name.line}` : name.title }, d);
   if (name.info.scope === 'dep' && name.info.module) el('span', { class: 'badge', text: name.info.module, 'data-hint': 'dep', tabindex: 0 }, h);
   if (name.info.scope === 'go') el('span', { class: 'badge', text: 'Go runtime/stdlib', 'data-hint': 'go', tabindex: 0 }, h);
@@ -1104,6 +1159,11 @@ async function poll() {
   initHints();
   themeLabel();
   $('learn').setAttribute('aria-pressed', state.learn ? 'true' : 'false');
+  if (localStorage.getItem('cozgo-compact')) {
+    document.body.classList.add('compact');
+    $('compactBtn').setAttribute('aria-pressed', 'true');
+    $('compactBtn').textContent = 'Full list';
+  }
   if (!localStorage.getItem('cozgo-welcomed')) $('welcome').hidden = false;
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', themeLabel);
   try {

@@ -64,6 +64,9 @@ This opens a local page (nothing leaves your machine) with:
 - **The curve for the selected line**, per progress point, with the measurements behind it
   and the source code around the line.
 - **Live reload**: leave it open while `coz run` is still writing.
+- **Focus mode** (**Focus** button or `f`): hides the list so the selected line's curve and
+  source get the whole window; `j`/`k` or the arrow keys move between lines, `Esc` leaves.
+  **Compact** narrows the list to names and changes.
 - **Help for newcomers**: terms with a dotted underline explain themselves on hover or
   keyboard focus; **Tour** walks through the page using your own profile; **Learning mode**
   adds a plain-language reading next to each curve (for example "not on the critical path",
@@ -100,6 +103,13 @@ To try the viewer without running Coz, open the synthetic profiles used by the t
 
 ```bash
 cozgo view internal/profile/testdata/synthetic-before.coz internal/profile/testdata/synthetic-after.coz
+```
+
+The viewer has browser tests in `e2e/` that load it at several window sizes and fail if any
+text or control is cut off. They need Node and Go:
+
+```bash
+pushd e2e && npm ci && npx playwright install chromium && npm test && popd
 ```
 
 The viewer reads both the JSON-lines format of current Coz and the tab-separated format of
