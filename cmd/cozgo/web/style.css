@@ -322,3 +322,15 @@ svg .term { text-decoration: underline dotted; }
 .more summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
 .more[open] { display: flex; gap: 10px; align-items: end; }
 .files .swatch { margin-right: 0; }
+/* ---------- layout: summary sits atop the list, detail gets full height ---------- */
+.list .summary { padding: 14px 16px 12px; border-bottom: 1px solid var(--border); flex: none; }
+.list .summary .headline { font-size: 16px; margin-bottom: 10px; }
+.chart-card { margin-top: 12px; }
+.chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 8px; }
+.chart-head .tiles { margin: 0; gap: 8px; }
+.chart-head .tile { padding: 6px 12px; min-width: 0; border-radius: 8px; background: var(--surface-2); }
+.chart-head .tile .value { font-size: 18px; }
+.chart-head .check { margin: 0 0 0 auto; }
+.chart-card .note { margin-top: 6px; }
+.detail .tabs { margin-top: 12px; }
+.detail .panel-title { margin-top: 14px; }

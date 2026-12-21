@@ -339,7 +339,7 @@ function renderHeader() {
   $('warnings').hidden = !warnings.length;
   $('warnings').innerHTML = warnings.map((w) => `<p>${esc(w)}</p>`).join('');
   $('welcomeText').textContent = compare()
-    ? 'The band at the top shows how much faster the program got and which code it came from. The list shows where the time went, line by line.'
+    ? 'The summary above the list shows how much faster the program got and which code it came from. The list shows where the time went, line by line.'
     : 'Coz shows which lines would actually speed up your program if you optimized them, which is often not the hottest ones.';
 }
 
@@ -377,6 +377,7 @@ function renderSummary() {
   // Line estimates only add up for mostly sequential work; otherwise show totals.
   const adds = funcs.length && Math.abs(sum0 - b0) <= 0.2 * b0 && Math.abs(sum1 - b1) <= 0.2 * b1;
   const max = Math.max(b0, b1);
+  const avail = Math.max(300, box.clientWidth - 160); // px the longest bar gets
   const bars = el('div', { class: 'stack-bars' }, box);
   for (const [i, b, label] of [[0, b0, 'Before'], [1, b1, 'After']]) {
     const row = el('div', { class: 'stack-row' }, bars);
@@ -400,7 +401,7 @@ function renderSummary() {
       seg.style.flexGrow = String(p.v / total);
       const room = p.v / max;
       const label = `${p.name} ${fmtTime(p.v)}`;
-      if (room * 1000 > label.length * 7 + 16) el('span', { text: label }, seg);
+      if (room * avail > label.length * 7 + 16) el('span', { text: label }, seg);
       else if (room > 0.04) el('span', { text: fmtTime(p.v) }, seg);
     }
     track.setAttribute('aria-label', `${label}: ${fmtTime(b)} ${u.per}. ` + parts.map((p) => `${p.name} ${fmtTime(p.v)}`).join(', '));
@@ -736,26 +737,28 @@ function compareDetail(d, row) {
     el('p', { class: 'sub', text: 'Coz has no usable curve for this line in the After run.' }, n);
     return;
   }
-  tiles(n, [
+  // The curve is the point of this tab, so it comes first; the numbers sit in its header.
+  const card = el('div', { class: 'card chart-card' }, n);
+  const head = el('div', { class: 'chart-head' }, card);
+  tiles(head, [
     ['Payoff (average)', 'impact', pct(m.impact)],
     ['Best case', 'max', pct(m.max)],
     ['Experiments', 'experiments', num(m.experiments)],
   ]);
-  const card = el('div', { class: 'card' }, n);
-  el('p', { class: 'sub', text: 'Coz’s measurements for the After run. Across: how much faster the line was made. Up: how much faster the program got.' }, card);
   const curves = [{ label: 'After', color: 'var(--after)', series: m.series[0] }];
   if (state.showBefore && row.a) curves.unshift({ label: 'Before', color: 'var(--before)', series: row.a.series[0], ghost: true });
-  const lab = el('label', { class: 'check' }, card);
+  const lab = el('label', { class: 'check' }, head);
   const cb = el('input', { type: 'checkbox' }, lab);
   cb.checked = state.showBefore;
   cb.disabled = !row.a;
   cb.addEventListener('change', () => { state.showBefore = cb.checked; renderDetail(); });
   lab.append(' Show the Before run too');
+  legend(card, curves);
+  drawChart(el('div', { class: 'chart' }, card), curves, true);
+  el('p', { class: 'note', text: 'Coz’s measurements for the After run. Across: how much faster the line was made. Up: how much faster the program got.' }, card);
   if (state.showBefore && row.a) {
     el('p', { class: 'note', text: 'Each run is measured against its own speed, so an After curve below the Before one means less is left to gain in this line, not that the program got slower.' }, card);
   }
-  legend(card, curves);
-  drawChart(el('div', { class: 'chart' }, card), curves);
   tableToggle(card, curves);
   if (state.learn) curveReading(n, row, m, 'Learning mode');
 }
@@ -980,9 +983,10 @@ function niceTicks(lo, hi, count = 5) {
 }
 
 // curves: [{ label, color, series, ghost }]
-function drawChart(box, curves) {
+function drawChart(box, curves, tall = false) {
   const W = Math.max(320, box.clientWidth || 640);
-  const H = 280;
+  // A tall chart grows with the window, so the curve fills the space it has.
+  const H = tall ? Math.round(Math.max(280, Math.min(520, W * 0.5, window.innerHeight - box.getBoundingClientRect().top - 110))) : 280;
   const M = { l: 66, r: 16, t: 10, b: 44 };
   const ys = curves.flatMap((c) => c.series.measurements.map((m) => m.programSpeedup));
   let lo = Math.min(0, ...ys), hi = Math.max(0.02, ...ys);
