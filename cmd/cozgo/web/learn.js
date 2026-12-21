@@ -170,7 +170,7 @@ export function readCurve({ series, name, kind, rank, total, samples, experiment
   const max = series.max;
   const at50 = valueAt(ms, 0.5);
   const lastX = ms[ms.length - 1].speedup;
-  const target = `“${series.point}”`;
+  const target = series.point;
   // Coz plots latency improvements as positive, like throughput ones.
   const effect = (v) => (kind === 'latency'
     ? `${v >= 0 ? 'cut' : 'raise'} the latency of ${target} by about ${pctAbs(v)}`

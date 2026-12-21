@@ -117,6 +117,17 @@ for (const vp of VIEWPORTS) {
       await expectNoClipping(page, `${size} learning mode`);
     });
 
+    test('How it works page', async ({ page }) => {
+      await open(page, COMPARE);
+      await page.locator('#guideBtn').click();
+      await expect(page.locator('#guide h1')).toBeVisible();
+      await expect(page.locator('#guide .chart svg').first()).toBeVisible();
+      await expectNoClipping(page, `${size} how it works`);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#guide')).toBeHidden();
+      await expect(page.locator('.list')).toBeVisible();
+    });
+
     test('single profile, every line', async ({ page }) => {
       await open(page, SINGLE);
       await everyLine(page, `${size} single`);

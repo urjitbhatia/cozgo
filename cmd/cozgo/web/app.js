@@ -8,6 +8,7 @@
 // runs.
 
 import { initHints, readCurve, readLineChange, startTour, share } from './learn.js';
+import { renderGuide } from './guide.js';
 
 const $ = (id) => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
@@ -303,10 +304,15 @@ function wireControls() {
   $('welcomeClose').addEventListener('click', dismissWelcome);
   let t;
   window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { refitLabels(); renderDetail(); }, 100); });
+  $('guideBtn').addEventListener('click', () => openGuide(true));
   $('compactBtn').addEventListener('click', () => setView('compact', !document.body.classList.contains('compact')));
   document.addEventListener('keydown', (e) => {
     if (e.target.closest('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
     const focus = document.body.classList.contains('focus');
+    if (document.body.classList.contains('guide-open')) {
+      if (e.key === 'Escape') openGuide(false);
+      return;
+    }
     if (e.key === 'Escape' && focus) setView('focus', false);
     else if (e.key === 'f') setView('focus', !focus);
     else if (focus && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'j' || e.key === 'k')) {
@@ -314,6 +320,38 @@ function wireControls() {
       step(e.key === 'ArrowDown' || e.key === 'j' ? 1 : -1);
     }
   });
+}
+
+// openGuide shows or hides the "How it works" page, built from the open
+// profile so its examples are the user's own lines.
+function openGuide(on) {
+  document.body.classList.toggle('guide-open', on);
+  $('guide').hidden = !on;
+  $('guideBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
+  if (!on) {
+    $('guideBtn').focus();
+    return;
+  }
+  const ranked = state.rows.filter((r) => (compare() ? r.b : r.main));
+  const curveOf = (r) => (compare() ? r.b : r.main);
+  const best = [...ranked].sort((a, b) => curveOf(b).impact - curveOf(a).impact)[0];
+  const flat = [...ranked].filter((r) => Math.abs(curveOf(r).impact) < 0.01).sort((a, b) => (b.samples || 0) - (a.samples || 0))[0];
+  const label = (r) => (r.name.func ? `${r.name.title} (line ${r.name.line})` : r.name.title);
+  const s0 = best && curveOf(best).series.reduce((a, b) => (b.impact > a.impact ? b : a));
+  renderGuide($('guide'), {
+    point: state.point,
+    kind: pointKind(state.point),
+    profiles: state.data.profiles,
+    lineCount: state.rows.length + state.noisy.length,
+    top: best ? { name: label(best), series: s0, impact: s0.impact, max: s0.max, experiments: curveOf(best).experiments } : null,
+    flat: flat && flat.samples ? { name: label(flat) } : null,
+    compare: compare(),
+    drawChart,
+    pct,
+    num,
+  }, () => openGuide(false));
+  $('guide').scrollTop = 0;
+  $('guide').querySelector('button')?.focus();
 }
 
 function step(by) {
@@ -541,7 +579,7 @@ function renderList() {
 function renderSingleList() {
   $('listTitle').innerHTML = '';
   el('h2', { text: 'Lines Coz tested' }, $('listTitle'));
-  el('p', { class: 'sub', text: 'Source lines in your program, ranked by how much faster it gets if you speed each one up. Click a line for detail.' }, $('listTitle'));
+  el('p', { class: 'sub', text: 'The lines Coz chose to test, ranked by how much faster the program gets if you speed each one up. Which to work on is your call. Click a line for detail.' }, $('listTitle'));
   $('listHead').innerHTML = '<span>#</span><span>Line</span><span><span class="term" data-hint="curve" tabindex="0">Curve</span></span>'
     + '<span class="num"><span class="term" data-hint="impact" tabindex="0">Payoff</span></span>'
     + '<span class="num"><span class="term" data-hint="max" tabindex="0">Best case</span></span>';
@@ -587,7 +625,7 @@ function renderCompareList() {
   el('p', {
     class: 'sub',
     text: 'Each row is a source line in your program, grouped by function. These are not separate runs: '
-      + 'every line has a Before and an After value. '
+      + 'every line has a Before and an After value. Coz chose which lines to test; which to optimize is up to you. '
       + (timed ? { saved: 'Sorted by time saved.', after: 'Sorted by time after.', next: 'Sorted by room left to improve.' }[state.sort] : ''),
   }, $('listTitle'));
   $('listHead').innerHTML = timed
@@ -773,7 +811,7 @@ function compareDetail(d, row) {
   }
   // One line on what each tab answers, so the two are not confused.
   el('p', { class: 'tab-purpose', text: `Looking back: how much time this line took ${u.per} in the Before run and in the After run.` }, panels.changed);
-  el('p', { class: 'tab-purpose', text: 'Looking ahead: Coz’s prediction, from the After run, of how much faster the program would get if you made this line faster still. Use it to choose what to work on next.' }, panels.next);
+  el('p', { class: 'tab-purpose', text: 'Looking ahead: Coz’s prediction, from the After run, of how much faster the program would get if you made this line faster still. Coz picked and measured this line; whether it is worth your effort is your call.' }, panels.next);
 
   // What changed: this line's time before and after, against the whole unit.
   const p = panels.changed;

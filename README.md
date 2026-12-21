@@ -64,6 +64,9 @@ This opens a local page (nothing leaves your machine) with:
 - **The curve for the selected line**, per progress point, with the measurements behind it
   and the source code around the line.
 - **Live reload**: leave it open while `coz run` is still writing.
+- **How it works**: a page that explains causal profiling as a whole (who decides what, what
+  one experiment does, how to read and rank curves, how to get good data from a big program),
+  using the open profile's own lines as examples.
 - **Focus mode** (**Focus** button or `f`): hides the list so the selected line's curve and
   source get the whole window; `j`/`k` or the arrow keys move between lines, `Esc` leaves.
   **Compact** narrows the list to names and changes.

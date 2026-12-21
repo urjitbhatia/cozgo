@@ -376,3 +376,30 @@ body.compact:not(.compare) .list-head > :nth-child(5), body.compact:not(.compare
 .seg-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .headline .pname { font: 600 0.92em var(--mono); background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; text-decoration: none; }
 .tab-purpose { margin: 12px 0 0; color: var(--text-2); font-size: 13px; max-width: 75ch; }
+
+/* ---------- How it works ---------- */
+body.guide-open .controls, body.guide-open .layout, body.guide-open .welcome { display: none; }
+.guide { flex: 1; min-height: 0; overflow: auto; background: var(--page); }
+.guide-wrap { max-width: 820px; margin: 0 auto; padding: 28px 24px 80px; }
+.guide-head { display: flex; align-items: baseline; gap: 16px; justify-content: space-between; flex-wrap: wrap; }
+.guide-head h1 { font-size: 26px; margin: 0; letter-spacing: -0.01em; }
+.guide p, .guide li { max-width: 72ch; }
+.guide-lede { font-size: 16px; margin: 12px 0 18px; }
+.guide-toc { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; padding: 10px 0 4px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.guide-toc a { color: var(--accent); text-decoration: none; padding: 2px 0; }
+.guide-toc a:hover { text-decoration: underline; }
+.guide-section { padding-top: 22px; scroll-margin-top: 12px; }
+.guide-section h2 { font-size: 18px; margin: 0 0 8px; }
+.guide-section h3 { font-size: 14px; margin: 0 0 6px; }
+.guide .card p.note { font-size: 12.5px; color: var(--text-2); }
+.guide-who { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.guide-who .card { margin-top: 0; }
+.guide-who ul { margin: 0; padding-left: 18px; }
+.guide-who li + li { margin-top: 6px; }
+.guide-steps { padding-left: 20px; }
+.guide-steps li p { margin: 6px 0; }
+.guide-shapes { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.guide-shapes .card { margin-top: 0; }
+.guide-shapes .chart svg { height: 60px; }
+.guide-shapes p { font-size: 12.5px; color: var(--text-2); margin: 4px 0 0; }
+#guideBtn[aria-pressed="true"] { background: var(--select); border-color: var(--accent); color: var(--text); }
