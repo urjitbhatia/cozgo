@@ -19,7 +19,7 @@
 </header>
 
 <div class="welcome" id="welcome" hidden>
-  <p><b>New to causal profiling?</b> Coz shows which lines would actually speed up your program if you optimized them, which is often not the hottest ones.</p>
+  <p><b>New to causal profiling?</b> <span id="welcomeText"></span></p>
   <button class="primary" id="welcomeTour" type="button">Take the tour</button>
   <button class="ghost" id="welcomeLearn" type="button">Turn on learning mode</button>
   <button class="ghost icon" id="welcomeClose" type="button" aria-label="Dismiss">×</button>
@@ -37,16 +37,22 @@
   <label><span class="term" data-hint="sort">Sort</span>
     <select id="sort"></select>
   </label>
-  <label><span class="term" data-hint="minPoints">Min points</span>
-    <input id="minPoints" type="number" min="2" max="21" value="3">
-  </label>
   <label class="grow">Filter
     <input id="query" type="search" placeholder="file, function or package">
   </label>
+  <details class="more">
+    <summary>More filters</summary>
+    <label><span class="term" data-hint="minPoints">Min points</span>
+      <input id="minPoints" type="number" min="2" max="21" value="3">
+    </label>
+  </details>
 </form>
 
+<section class="summary" id="summary" aria-label="What changed" hidden></section>
+
 <main class="layout">
-  <section class="list" aria-label="Lines ranked by potential speedup">
+  <section class="list" aria-labelledby="listTitle">
+    <div class="list-title" id="listTitle"></div>
     <div class="list-head" id="listHead"></div>
     <div class="rows" id="rows" role="listbox" tabindex="0"></div>
   </section>

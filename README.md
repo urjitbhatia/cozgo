@@ -57,7 +57,8 @@ cozgo view profile.coz
 
 This opens a local page (nothing leaves your machine) with:
 
-- **A ranked list** of lines by impact, with each line's speedup curve, on a shared scale.
+- **A ranked list** of the lines Coz tested, by payoff (Coz's impact), with each line's speedup
+  curve on a shared scale.
 - **Go-aware locations**: the enclosing function, and filters for your code, dependencies
   (by module), the Go runtime and standard library, and C.
 - **The curve for the selected line**, per progress point, with the measurements behind it
@@ -66,8 +67,8 @@ This opens a local page (nothing leaves your machine) with:
 - **Help for newcomers**: terms with a dotted underline explain themselves on hover or
   keyboard focus; **Tour** walks through the page using your own profile; **Learning mode**
   adds a plain-language reading next to each curve (for example "not on the critical path",
-  "gains level off", "too little data to judge"), and in a comparison explains why a line's
-  impact moved.
+  "gains level off", "too little data to judge"), and in a comparison explains what a
+  line's change in time means.
 
 Compare two runs, for example before and after an optimization:
 
@@ -75,11 +76,17 @@ Compare two runs, for example before and after an optimization:
 cozgo view before.coz after.coz
 ```
 
-Coz's percentages are relative to each run's own speed. After you optimize a line, its curve
-usually drops, because there is less left to gain from it, even though the program got
-faster. So comparisons default to a **Time** view: the estimated time per unit of progress
-(from Coz's zero-speedup experiments) as each line is made faster, with both runs on one
-scale, and what each line costs per unit. **Speedup %** switches back to Coz's view.
+A comparison leads with the answer: how long each unit of progress took before and after
+(for example "each request got 2.5× faster: 30 µs → 12 µs") and which functions the time came
+from. The list shows where the time went, per source line grouped by function, sorted by time
+saved; lines with too few experiments are set aside rather than ranked. Times are estimated
+from Coz's experiments: the total from those where nothing was sped up, each line's part from
+its causal curve.
+
+Coz's own curves are on a separate **What to optimize next** tab, for the newer run. Their
+percentages are relative to each run's own speed, so after you optimize a line its curve
+drops (there is less left to gain) even though the program got faster: they rank what to work
+on next, not what changed.
 
 If the profile was recorded on another machine or in a container, tell the viewer where
 the sources are:

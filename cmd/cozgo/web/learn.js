@@ -24,7 +24,7 @@ export const HINTS = {
   },
   sort: {
     title: 'Sort',
-    body: 'Impact is how Coz ranks lines. Samples is how a regular sampling profiler would rank them: the gap between the two orders is what causal profiling adds.',
+    body: 'Payoff is how Coz ranks lines. Samples is how a regular sampling profiler would rank them: the gap between the two orders is what causal profiling adds. When comparing runs, Time saved puts the code that improved most first.',
   },
   minPoints: {
     title: 'Min points',
@@ -35,16 +35,12 @@ export const HINTS = {
     body: 'A small version of the line’s causal curve. Every row uses the same vertical scale, so a taller curve really is a bigger payoff.',
   },
   impact: {
-    title: 'Impact',
-    body: 'The average program speedup across the line speedups Coz tried: the area under the curve divided by its width. It is Coz’s ranking metric. +20% means that, on average, speeding this line up sped the program up by a fifth.',
+    title: 'Payoff',
+    body: 'The average program speedup across the line speedups Coz tried: the area under the curve divided by its width (Coz calls it impact). +20% means that, on average, speeding this line up sped the program up by a fifth.',
   },
   max: {
-    title: 'Max speedup',
+    title: 'Best case',
     body: 'The largest program speedup measured for this line, usually at or near 100% line speedup. Roughly the share of the work this line is responsible for.',
-  },
-  change: {
-    title: 'Change',
-    body: 'Impact in the newer run minus impact in the older run. A line that drops usually got faster (it now has less to give). A line that rises now accounts for a bigger share of what is left.',
   },
   experiments: {
     title: 'Experiments',
@@ -52,7 +48,7 @@ export const HINTS = {
   },
   samples: {
     title: 'Samples',
-    body: 'How often this line was running when Coz sampled the program: what a regular profiler shows. A hot line is not necessarily an important one; compare with Impact.',
+    body: 'How often this line was running when Coz sampled the program: what a regular profiler shows. A hot line is not necessarily an important one; compare with Payoff.',
   },
   lineSpeedup: {
     title: 'Line speedup (x axis)',
@@ -60,7 +56,7 @@ export const HINTS = {
   },
   programSpeedup: {
     title: 'Program speedup (y axis)',
-    body: 'How much faster the progress point got as a result. 0% means no effect; below 0% means the program got slower.',
+    body: 'How much faster the progress point got as a result, relative to this run’s own speed. 0% means no effect; below 0% means the program got slower.',
   },
   runs: {
     title: 'Runs and experiments',
@@ -71,24 +67,20 @@ export const HINTS = {
     body: 'This line is in a module from the module cache, not in your code. Speeding it up means changing how you call it, or the dependency itself.',
   },
   cost: {
-    title: 'Costs',
-    body: 'Estimated time this line accounts for in each unit of progress, in the newer run: its share of the time (fitted from its whole curve) times the time per unit. Roughly what you would save by making the line free.',
+    title: 'Time, before → after',
+    body: 'Estimated time this line accounts for in each unit of progress: its share of the time (fitted from its whole Coz curve) times the time per unit. Roughly what you would save by making the line free.',
   },
   costChange: {
-    title: 'Change in cost',
-    body: 'How the line’s estimated time per unit of progress changed between runs. Unlike a change in percentages, this is on one scale: a line you made faster shows a drop in time.',
+    title: 'Change',
+    body: 'How the line’s estimated time per unit of progress changed. “≈ same” means the difference is within what Coz’s measurements can tell apart.',
   },
-  timeView: {
-    title: 'Time view',
-    body: 'Estimated time per unit of progress: the time Coz measured between progress points with nothing sped up, times (1 − program speedup). Unlike percentages it compares across runs, and lower is faster. Only meaningful if both runs did the same kind of work.',
+  estimated: {
+    title: 'How the times are measured',
+    body: 'The total comes from Coz’s experiments where nothing was sped up: the time between progress points (or between Begin and End). Each line’s part is its share of that, fitted from its causal curve. Coz’s own overhead is included, so compare runs with each other rather than with production timings.',
   },
-  percentView: {
-    title: 'Speedup % view',
-    body: 'Coz’s own view: program speedup relative to this run’s own speed. Good for ranking lines within one run, but two runs’ percentages have different baselines.',
-  },
-  baseline: {
-    title: 'Time per unit of progress',
-    body: 'Measured from Coz’s experiments where nothing was sped up: the time between visits of a throughput point, or the mean time between Begin and End. Coz’s own overhead is included, so read it as relative between runs.',
+  fewMeasurements: {
+    title: 'Not enough measurements',
+    body: 'Coz ran fewer than 30 experiments on these lines in at least one run, or measured them in only one run. Their numbers are mostly noise, so they are kept out of the ranking. Coz picks lines in proportion to how often they run; run the program longer to measure rare ones.',
   },
   go: {
     title: 'Go runtime & standard library',
@@ -205,7 +197,7 @@ export function readCurve({ series, name, kind, rank, total, samples, experiment
       text.push(`The curve keeps climbing, so the line is directly on the critical path: it accounts for roughly ${pctAbs(max)} of the time per unit of progress.`);
     }
   }
-  if (rank && total) text.push(`It ranks #${rank} of ${total} by impact.`);
+  if (rank && total) text.push(`It ranks #${rank} of ${total} by payoff.`);
   return { verdict, text };
 }
 
@@ -223,51 +215,29 @@ export function share(series) {
   return sxx ? Math.max(0, sxy / sxx) : 0;
 }
 
-// readChange explains a before/after difference in impact. Percentages are
-// relative to each run's own speed, so when the time per unit of progress is
-// known it is spelled out in time, which is what people expect to compare.
-export function readChange({ name, before, after, unit, baselines = [], fmtTime, timeShown }) {
-  if (!before) {
-    return { verdict: 'New in the newer run', text: [`${name} had too few experiments in the older run to draw a curve. Lower “Min points” to compare rough curves.`] };
+// readLineChange explains one line's time before and after, per unit of
+// progress: { verdict, text: [paragraphs] }. Times, unlike Coz's percentages,
+// are on one scale across runs.
+export function readLineChange({ name, unit, unitShort, c0, c1, b0, b1, same, fmtTime }) {
+  const s0 = c0 / b0, s1 = c1 / b1;
+  const share = `Before, ${unit} took ${fmtTime(b0)} and ${name} accounted for about ${fmtTime(c0)} of it (${pctAbs(s0)}). After, ${unit} takes ${fmtTime(b1)} and this line about ${fmtTime(c1)} (${pctAbs(s1)}).`;
+  if (same) {
+    const text = [share];
+    text.push(b1 < b0
+      ? `The line costs about the same time as before, but the rest got faster, so it is now a bigger share of each ${unitShort}. If you want more speed, it is a candidate for the next optimization: see “What to optimize next”.`
+      : 'The line costs about the same time as before: whatever changed between the runs did not touch it.');
+    return { verdict: 'Unchanged', text };
   }
-  if (!after) {
-    return { verdict: 'Missing from the newer run', text: [`${name} had too few experiments in the newer run to draw a curve. If you optimized it away, that is the expected result.`] };
+  if (c1 < c0) {
+    return {
+      verdict: `Got faster: saves ${fmtTime(c0 - c1)} ${'per ' + unitShort}`,
+      text: [share, `Making the line free now would save about ${fmtTime(c1)} instead of ${fmtTime(c0)}. That is why Coz’s curve for it is lower in the After run: there is less left to gain, not because anything got worse.`],
+    };
   }
-  const d = after.impact - before.impact;
-  const [b0, b1] = baselines;
-  const haveTime = fmtTime && b0 > 0 && b1 > 0;
-  const share0 = share(before.series[0]);
-  const share1 = share(after.series[0]);
-  const cost0 = haveTime ? b0 * share0 : 0;
-  const cost1 = haveTime ? b1 * share1 : 0;
-  const numbers = haveTime && share0 > 0 && share1 > 0
-    ? `Before, ${unit} took about ${fmtTime(b0)}, and this line accounted for about ${fmtTime(cost0)} of it (${pctAbs(share0)}). After, ${unit} takes about ${fmtTime(b1)}, and this line about ${fmtTime(cost1)} (${pctAbs(share1)}).`
-    : null;
-  const pointer = haveTime && !timeShown ? ' Switch the chart to Time to see both runs on one scale.' : '';
-
-  if (Math.abs(d) < 0.01) {
-    return { verdict: 'About the same', text: [`Impact moved from ${pctAbs(before.impact)} to ${pctAbs(after.impact)}, within noise. This line matters as much as before.`, numbers].filter(Boolean) };
-  }
-  if (d < 0) {
-    const text = [`Impact fell from ${pctAbs(before.impact)} to ${pctAbs(after.impact)}.`];
-    if (numbers) {
-      text.push(numbers);
-      text.push(`So removing this line entirely would now save about ${fmtTime(cost1)} instead of ${fmtTime(cost0)}. ${b1 < b0 ? 'The program got faster; ' : ''}there is simply less left to gain here. Coz’s percentages are measured against each run’s own speed, so the curve drops even though nothing got worse.${pointer}`);
-    } else {
-      text.push('Usually this means the line, or the code around it, got faster: it is now a smaller share of each unit of progress, so speeding it up further pays off less (Amdahl’s law). If you just optimized it, this is what success looks like.');
-    }
-    return { verdict: 'Less to gain than before', text };
-  }
-  const text = [`Impact rose from ${pctAbs(before.impact)} to ${pctAbs(after.impact)}.`];
-  if (numbers) {
-    text.push(numbers);
-    text.push(Math.abs(cost1 - cost0) <= 0.15 * cost0
-      ? `The line itself costs about the same time as before, but ${unit} got shorter, so it is now a bigger share of what is left. That makes it a candidate for the next optimization.${pointer}`
-      : `It now accounts for a bigger share of the remaining time. That makes it a candidate for the next optimization.${pointer}`);
-  } else {
-    text.push('The line now accounts for a bigger share of the remaining time, often because other code got faster. That can make it the next thing to optimize.');
-  }
-  return { verdict: 'More to gain than before', text };
+  return {
+    verdict: `Got slower: costs ${fmtTime(c1 - c0)} more ${'per ' + unitShort}`,
+    text: [share, 'The line itself now takes longer. If that was not intended, look at what changed in or around it.'],
+  };
 }
 
 // ---------- guided tour ----------
