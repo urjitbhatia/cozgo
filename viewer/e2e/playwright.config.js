@@ -1,10 +1,10 @@
 // Browser tests for the cozgo viewer. Run from this folder: npm test
-// The viewer is started from the repo root on fixed ports, one server per mode.
+// The viewer runs from viewer/ (its module root) on fixed ports, one server per mode, and reads source from the repo root.
 const { defineConfig } = require('@playwright/test');
 
 const td = 'internal/profile/testdata';
 const serve = (port, files) => ({
-  command: `go run ./cmd/cozgo view -no-open -addr 127.0.0.1:${port} ${files}`,
+  command: `go run ./cmd/cozgo view -no-open -src .. -addr 127.0.0.1:${port} ${files}`,
   cwd: '..',
   url: `http://127.0.0.1:${port}/`,
   reuseExistingServer: false,

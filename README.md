@@ -51,9 +51,12 @@ See [example/main.go](example/main.go).
 ## Viewing profiles
 
 ```bash
-go install github.com/urjitbhatia/cozgo/cmd/cozgo@latest
+go install github.com/urjitbhatia/cozgo/viewer/cmd/cozgo@latest
 cozgo view profile.coz
 ```
+
+The viewer is its own Go module (`github.com/urjitbhatia/cozgo/viewer`), so programs that
+import `github.com/urjitbhatia/cozgo` download only the library, not the viewer.
 
 This opens a local page (nothing leaves your machine) with:
 
@@ -105,14 +108,14 @@ cozgo view -src ~/src/myservice profile.coz
 To try the viewer without running Coz, open the synthetic profiles used by the tests:
 
 ```bash
-cozgo view internal/profile/testdata/synthetic-before.coz internal/profile/testdata/synthetic-after.coz
+cozgo view viewer/internal/profile/testdata/synthetic-before.coz viewer/internal/profile/testdata/synthetic-after.coz
 ```
 
-The viewer has browser tests in `e2e/` that load it at several window sizes and fail if any
+The viewer has browser tests in `viewer/e2e/` that load it at several window sizes and fail if any
 text or control is cut off. They need Node and Go:
 
 ```bash
-pushd e2e && npm ci && npx playwright install chromium && npm test && popd
+pushd viewer/e2e && npm ci && npx playwright install chromium && npm test && popd
 ```
 
 The viewer reads both the JSON-lines format of current Coz and the tab-separated format of

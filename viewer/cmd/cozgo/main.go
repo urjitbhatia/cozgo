@@ -27,8 +27,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/urjitbhatia/cozgo/internal/profile"
-	"github.com/urjitbhatia/cozgo/internal/source"
+	"github.com/urjitbhatia/cozgo/viewer/internal/profile"
+	"github.com/urjitbhatia/cozgo/viewer/internal/source"
 )
 
 //go:embed web

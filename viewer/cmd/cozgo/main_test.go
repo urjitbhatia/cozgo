@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/urjitbhatia/cozgo/internal/source"
+	"github.com/urjitbhatia/cozgo/viewer/internal/source"
 )
 
 func testServer(t *testing.T, loopbackOnly bool) http.Handler {
 	t.Helper()
-	s := &server{resolver: source.NewResolver([]string{"../.."}, nil)}
+	s := &server{resolver: source.NewResolver([]string{"../../.."}, nil)}
 	s.files = []*profileFile{{path: "../../internal/profile/testdata/synthetic-before.coz"}}
 	if _, err := s.load(); err != nil {
 		t.Fatal(err)
