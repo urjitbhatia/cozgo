@@ -10,3 +10,6 @@
 
 # Output of the go coverage tool, specifically when used with LiteIDE
 *.out
+viewer/e2e/node_modules/
+viewer/e2e/test-results/
+viewer/e2e/playwright-report/

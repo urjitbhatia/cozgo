@@ -1,6 +1,6 @@
 # cozgo
 
-Go bindings for the [Coz](https://github.com/plasma-umass/coz) causal profiler.
+Go bindings and a profile viewer for the [Coz](https://github.com/plasma-umass/coz) causal profiler.
 
 A sampling profiler tells you where time goes. A causal profiler tells you which lines
 would actually make your program faster if you optimized them. Coz finds this out by
@@ -46,4 +46,77 @@ See [example/main.go](example/main.go).
    coz run --- ./app
    ```
 
-   Coz appends results to `profile.coz`. View it with `coz plot`.
+   Coz appends results to `profile.coz`.
+
+## Viewing profiles
+
+```bash
+go install github.com/urjitbhatia/cozgo/viewer/cmd/cozgo@latest
+cozgo view profile.coz
+```
+
+The viewer is its own Go module (`github.com/urjitbhatia/cozgo/viewer`), so programs that
+import `github.com/urjitbhatia/cozgo` download only the library, not the viewer.
+
+This opens a local page (nothing leaves your machine) with:
+
+- **A ranked list** of the lines Coz tested, by payoff (Coz's impact), with each line's speedup
+  curve on a shared scale.
+- **Go-aware locations**: the enclosing function, and filters for your code, dependencies
+  (by module), the Go runtime and standard library, and C.
+- **The curve for the selected line**, per progress point, with the measurements behind it
+  and the source code around the line.
+- **Live reload**: leave it open while `coz run` is still writing.
+- **How it works**: a page that explains causal profiling as a whole (who decides what, what
+  one experiment does, how to read and rank curves, how to get good data from a big program),
+  using the open profile's own lines as examples.
+- **Focus mode** (**Focus** button or `f`): hides the list so the selected line's curve and
+  source get the whole window; `j`/`k` or the arrow keys move between lines, `Esc` leaves.
+  **Compact** narrows the list to names and changes.
+- **Help for newcomers**: terms with a dotted underline explain themselves on hover or
+  keyboard focus; **Tour** walks through the page using your own profile; **Learning mode**
+  adds a plain-language reading next to each curve (for example "not on the critical path",
+  "gains level off", "too little data to judge"), and in a comparison explains what a
+  line's change in time means.
+
+Compare two runs, for example before and after an optimization:
+
+```bash
+cozgo view before.coz after.coz
+```
+
+A comparison leads with the answer: how long each unit of progress took before and after
+(for example "each request got 2.5× faster: 30 µs → 12 µs") and which functions the time came
+from. The list shows where the time went, per source line grouped by function, sorted by time
+saved; lines with too few experiments are set aside rather than ranked. Times are estimated
+from Coz's experiments: the total from those where nothing was sped up, each line's part from
+its causal curve.
+
+Coz's own curves are on a separate **Room left to improve** tab, for the newer run. Their
+percentages are relative to each run's own speed, so after you optimize a line its curve
+drops (there is less left to gain) even though the program got faster: they rank what to work
+on next, not what changed.
+
+If the profile was recorded on another machine or in a container, tell the viewer where
+the sources are:
+
+```bash
+cozgo view -map /app=$HOME/src/myservice profile.coz
+cozgo view -src ~/src/myservice profile.coz
+```
+
+To try the viewer without running Coz, open the synthetic profiles used by the tests:
+
+```bash
+cozgo view viewer/internal/profile/testdata/synthetic-before.coz viewer/internal/profile/testdata/synthetic-after.coz
+```
+
+The viewer has browser tests in `viewer/e2e/` that load it at several window sizes and fail if any
+text or control is cut off. They need Node and Go:
+
+```bash
+pushd viewer/e2e && npm ci && npx playwright install chromium && npm test && popd
+```
+
+The viewer reads both the JSON-lines format of current Coz and the tab-separated format of
+Coz 0.2.x. Its numbers follow Coz's own viewer (`coz plot`).
